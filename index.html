@@ -31,6 +31,7 @@
     pointer-events:none;opacity:0;visibility:hidden;transition:opacity .7s,visibility 0s .7s}
   .say.on{opacity:1;visibility:visible;transition:opacity 1.1s}
   p,h1{margin:0;font-weight:500;text-wrap:balance}
+  #line{bottom:auto;top:50%;transform:translateY(-50%);font-size:clamp(27px,5.4vmin,46px);line-height:1.25;text-shadow:0 0 24px #070406,0 0 12px #070406,0 0 6px #070406}
   #hint{font-size:clamp(21px,3.4vmin,28px)}
   #hint.on{animation:breathe 3.6s 1.1s ease-in-out infinite}
   @keyframes breathe{50%{opacity:.5}}
@@ -62,6 +63,7 @@
 <body>
 <canvas id="c" tabindex="0" aria-label="A rose made of words. Every word says I love you, each in a different language. Press Enter to read a petal."></canvas>
 <div id="glow"></div><div id="scrim"></div>
+<p id="line" class="say" aria-live="polite"></p>
 <p id="hint" class="say">Tap to begin</p>
 <div id="card" class="say" aria-live="polite"><span class="word" dir="auto"></span><p class="means"></p></div>
 <section id="ask" class="say">
@@ -74,6 +76,8 @@
 <section id="end" class="say"><h1></h1><p class="small"></p><div class="row" style="margin-top:20px"></div></section>
 <script>
 // ---- Things you may want to change ----
+const OPENING = ['I’m better at code than at this.', 'So I made you something.'];
+const PETALS_TO_READ = 5;     // she reads this many, then the question comes by itself
 // "I love you", checked against the reviewed translation tables at en.wiktionary.org/wiki/I_love_you.
 // Some languages change with who is speaking. These use a man speaking to a woman:
 // Amharic, Hebrew, Hindi, Punjabi, Vietnamese. After adding a phrase, run tools/build-fonts.py.
@@ -251,7 +255,7 @@ const PHRASES = [
   ["Zazaki", "Ez to sinena"],
   ["Zulu", "Ngiyakuthanda"]
 ];
-const INTRO = 1;              // seconds between her first tap and the words moving
+const INTRO = 6;              // seconds for the two opening lines, before the words gather
 const DURATION = 22;          // seconds from first letter to full bloom
 const SIZE = 1;               // word size: 0.8 = finer, 1.3 = chunkier
 // ---------------------------------------
@@ -269,8 +273,8 @@ if (!gl) {
 
 // Everything she reads. The rose only tells it what was touched.
 function storyBegins(rose) {
-  const $ = id => document.getElementById(id), panels = ['hint', 'card', 'ask', 'end'];
-  let phase = 'bloom', idle = 0, patience = 24, open = 0, taps = 0, since = 0;
+  const $ = id => document.getElementById(id), panels = ['line', 'hint', 'card', 'ask', 'end'];
+  let phase = 'wait', idle = 0, open = 0, taps = 0;
   const show = id => {
     for (const p of panels) $(p).classList.toggle('on', p === id);
     document.body.classList.toggle('quiet', ['card', 'ask', 'end'].includes(id));
@@ -280,39 +284,45 @@ function storyBegins(rose) {
     phase = 'end'; $('end').children[0].textContent = title; $('end').children[1].textContent = text;
     $('end').children[2].replaceChildren(...buttons); show('end');
   };
-  const back = wait => { phase = 'touch'; idle = since = 0; patience = wait; show('hint'); };
   const ask = () => { phase = 'ask'; if (rose) rose.drop(); show('ask'); };
   $('count').textContent = `That’s ${PHRASES.length} ways to say I love you.`;
-  $('yes').onclick = () => {
-    if (rose) rose.joy();
-    end('Then it’s a date.', 'Now look up.', ...(rose ? [button('Watch it bloom again', () => rose.replay())] : []));
-  };
-  $('think').onclick = () => end('Take your time.', 'No pressure. The rose will keep.',
-    button('Ask me again', ask, true), ...(rose ? [button('Back to the rose', () => back(60))] : []));
+  const yes = () => { if (rose) rose.joy(); end('Then it’s a date.', 'Now look up.'); };
+  $('yes').onclick = yes;
+  // No loop and no nagging. One kind line, and a way to change her mind.
+  $('think').onclick = () => end('Take your time.', 'No pressure. The rose is yours either way.', button('Actually, yes', yes));
   return {
     ask,
-    begin() { show(null); },
+    begin() { phase = 'bloom'; show(null); },
     waiting() { $('hint').textContent = 'Tap to begin'; show('hint'); },
-    reset() { phase = 'bloom'; taps = open = idle = since = 0; patience = 24; show(null); },
-    canTouch: bloom => (phase === 'bloom' && bloom > .4) || phase === 'touch',
+    reset() { phase = 'bloom'; taps = open = idle = 0; show(null); },
+    canTouch: () => phase === 'touch' && taps < PETALS_TO_READ,
     // Puts the word on the card and says where it is, so the ribbon can fly there.
     read([lang, phrase], wide) {
       const w = $('card').children[0], size = Math.min(innerHeight < 480 ? 34 : 46, innerWidth * .88 / (wide * 64 / 44));
       w.textContent = phrase; w.style.fontSize = size + 'px';
       const love = '“I love you”';
       $('card').children[1].textContent = lang === 'English' ? 'English. This one you knew.'
-        : [`That’s ${love} in ${lang}.`, `${lang}. Also ${love}.`, `${lang}. You may be noticing a theme.`][taps] || `${love}, in ${lang}.`;
-      taps++; since++; idle = 0; open = .001; show('card');
+        : [`That’s ${love} in ${lang}.`, `${lang}. Also ${love}.`, `${lang}. You may be noticing a theme.`, `${lang}. Still ${love}.`][taps] || `${love}, in ${lang}.`;
+      taps++; idle = 0; open = .001; show('card');
       const b = w.getBoundingClientRect();
       return { x: b.left + b.width / 2, y: b.top + b.height / 2, size };
     },
-    tick(dt, bloom) {
+    tick(dt, played, bloom) {
       if (phase === 'bloom') {
-        if (bloom >= 1) { phase = 'touch'; idle = 0; $('hint').textContent = 'Touch a petal'; if (!open) show('hint'); }
+        const i = played > .6 && played < 3.3 ? 0 : played > 4.1 && played < 7 ? 1 : -1;
+        if (i >= 0) $('line').textContent = OPENING[i];
+        if ($('line').classList.contains('on') !== i >= 0) show(i < 0 ? null : 'line');
+        if (bloom >= 1) { phase = 'touch'; idle = 0; $('hint').textContent = 'Touch a petal'; show('hint'); }
       }
-      if (phase === 'touch') idle += dt;
-      if (open && phase !== 'ask' && phase !== 'end' && (open += dt) > 6) { open = 0; rose.drop(); show(phase === 'touch' ? 'hint' : null); }
-      if (phase === 'touch' && ((since >= 3 && idle > 4.8) || idle > patience)) { open = 0; ask(); }
+      if (phase !== 'touch') return;
+      idle += dt;
+      // The last word stays up long enough to read, then the question. Extra taps cannot delay it.
+      if (idle > (taps >= PETALS_TO_READ ? 4.2 : taps ? 14 : 24)) return ask();
+      if (open && taps < PETALS_TO_READ && (open += dt) > 5) {
+        open = 0; rose.drop();
+        const left = PETALS_TO_READ - taps;
+        $('hint').textContent = left === 1 ? 'One last petal' : 'Touch another'; show('hint');
+      }
     }
   };
 }
@@ -323,6 +333,11 @@ function start() {
   // The flower's shape. Both the dark petals and the words written on them use it.
   const SHAPE = `
   precision highp float;
+  #define LEAN_IN .12
+  #define LEAN_OUT 1.68
+  #define CUP_IN -.42
+  #define CUP_OUT -1.5
+  #define FOLD .72
   attribute vec2 aUV;      // across, along
   attribute vec4 aShape;   // angle, layer (0 inner, 1 outer), length, width
   attribute vec2 aKindDelay;   // 0 petal, 1 leaf, 2 stem, 3 sepal, 4 loose letter; and how late it lands
@@ -356,20 +371,30 @@ function start() {
     float sepal = step(2.5, aKind);
     float open = ease(.34 + (1. - layer) * .3, .66 + (1. - layer) * .3, uT);
     float size = mix(.42, 1., ease(.05, .45, uT)) * mix(.82, 1., open);
-    // Each petal is an arc. a is its starting lean, b is how much it curls along the way.
-    float a = mix(1.15, mix(.6, 1.3, layer), open);
-    float b = mix(-1.75, mix(-.8, -.68, layer), open);
-    if (sepal > .5) { a = mix(1.1, 1.45, open); b = mix(-1.3, .35, open); }
-    float th = a + b * q.y;
-    float r = (.02 + .07 * layer) + len * (cos(a) - cos(th)) / b;
-    float y = len * (sin(th) - sin(a)) / b;
-    float w = wid * pow(q.y, .5) * sqrt(max(0., 1. - pow(q.y, 7.)) + .02);
-    if (sepal > .5) w = wid * sin(3.14159 * pow(q.y * .97 + .02, .6));
-    float turn = clamp(w / max(r, .17), 0., 1.7);
-    float phi = ang + q.x * turn;
-    float edge = q.y * q.y * q.y * open;
-    y += edge * (.02 * sin(q.x * 4. + ang * 5.) - (.05 + .1 * layer) * q.x * q.x - .07 * layer);
-    r += edge * (.02 * cos(q.x * 5. + ang * 3.) + .1 * layer);
+    if (sepal > .5) {
+      float a = mix(1.1, 1.45, open), b = mix(-1.3, .35, open), th = a + b * q.y;
+      float r = .09 + len * (cos(a) - cos(th)) / b, y = len * (sin(th) - sin(a)) / b;
+      float w = wid * sin(3.14159 * pow(q.y * .97 + .02, .6));
+      float phi = ang + q.x * clamp(w / max(r, .17), 0., 1.7);
+      return stemAt(stemTop()) + vec3(cos(phi) * r, y - .02 - .03 * open, sin(phi) * r) * size;
+    }
+    // A rose petal: it cups upward first, then its lip rolls back, more at the sides than in the middle.
+    // That is what gives the outer petals their soft point. No two petals are quite the same.
+    float seed = fract(sin(ang * 12.9898) * 43758.5453), u2 = q.x * q.x;
+    float v = q.y * (1. - mix(.16, .24, layer) * pow(abs(q.x) + 1e-4, 2.6));
+    float a = mix(1.1, mix(LEAN_IN, LEAN_OUT, pow(layer, .8)) + (seed - .5) * .2, open);
+    float b = mix(-2.1, mix(CUP_IN, CUP_OUT, layer), open);
+    float c = mix(-2.1, mix(.9, 3.9, layer) * (.65 + .7 * u2) * (.8 + .4 * seed), open);
+    if (abs(c) < .05) c = .05;
+    float fold = FOLD - .14 * u2 * open;
+    float th = a + b * min(v, fold), th2 = th + c * max(0., v - fold);
+    float r = .02 + .06 * layer + len * ((cos(a) - cos(th)) / b + (cos(th) - cos(th2)) / c);
+    float y = len * ((sin(th) - sin(a)) / b + (sin(th2) - sin(th)) / c);
+    float w = wid * pow(q.y, .34) * (1. - .1 * q.y * q.y);
+    float phi = ang + q.x * clamp(w / max(r, .15), 0., 1.9);
+    r += q.x * mix(.022, .07, layer) * q.y;                        // one side tucks under its neighbour
+    float ruffle = v * v * v * open * mix(.008, .03, layer);
+    y += ruffle * sin(q.x * 6. + seed * 40.); r += ruffle * cos(q.x * 4.5 + seed * 70.);
     return stemAt(stemTop()) + vec3(cos(phi) * r, y - .02 * layer, sin(phi) * r) * size;
   }
   vec4 project(vec3 p){
@@ -399,12 +424,13 @@ function start() {
     float rim = pow(1. - max(dot(n, v), 0.), 3.);
     vec3 c;
     if (vKind < .5) {
-      float tip = smoothstep(.2, .95, vUV.y);
-      float lip = smoothstep(.88, .99, max(vUV.y, abs(vUV.x) * smoothstep(.45, .8, vUV.y)));
-      c = mix(vec3(.62, .02, .08), vec3(1., .13, .24), tip);
-      c = mix(c, vec3(1., .6, .66), lip * .6);
-      c *= (.38 + .62 * tip * tip) * (.34 + .9 * key + .3 * fill) + rim * .15;
-      c *= mix(.85, 1.05, vLayer);
+      float tip = smoothstep(.1, .95, vUV.y), side = abs(vUV.x) * smoothstep(.35, .8, vUV.y);
+      float lip = smoothstep(.84, 1., max(vUV.y, side));
+      c = mix(vec3(.5, .01, .06), vec3(1., .11, .2), tip);
+      c = mix(c, vec3(1., .5, .54), lip * .55);
+      c *= mix(.3, 1., tip) * (.3 + .95 * key + .3 * fill) + 0.;   // deep in the throat it goes nearly black
+      c += vec3(.75, .06, .16) * rim * .55 * mix(.4, 1., tip);     // velvet: edges catch light
+      c *= mix(.8, 1.06, vLayer);
     } else {
       c = vec3(.16, .52, .28) * (.3 + .9 * key + .3 * fill);
       if (vKind < 1.5) c += vec3(.12, .2, .1) * (1. - smoothstep(0., .14, abs(vUV.x)));
@@ -414,7 +440,7 @@ function start() {
   // The petals themselves stay nearly black. They give the words depth and hide what is behind them.
   const FLOWER_FS = LIGHT + `
   uniform float uT, uLight;
-  void main(){ gl_FragColor = vec4(max(lit() * uLight * vec3(.26, .2, .2) * smoothstep(.12, .3, uT), vec3(.027, .016, .024)), 1.); }`;
+  void main(){ gl_FragColor = vec4(max(lit() * uLight * vec3(.4, .3, .3) * smoothstep(.12, .3, uT), vec3(.027, .016, .024)), 1.); }`;
 
   // Every phrase is a ribbon. It drifts flat on the screen, then lands and bends along its petal.
   const TEXT_VS = SHAPE + `
@@ -518,11 +544,11 @@ function start() {
       index.push(a, a + 1, b, b, a + 1, b + 1);
     }
   }
-  const PETALS = 28, GOLDEN = Math.PI * (3 - Math.sqrt(5)), parts = [];
+  const PETALS = 36, GOLDEN = Math.PI * (3 - Math.sqrt(5)), parts = [];
   const part = (nu, nv, shape, kind) => { patch(nu, nv, shape, kind); parts.push([shape, kind]); };
   for (let i = 0; i < PETALS; i++) {
     const t = i / (PETALS - 1);
-    part(18, 32, [i * GOLDEN, t, .68 + .48 * t, .22 + .36 * t], 0);
+    part(16, 26, [i * GOLDEN, t, .88 + .2 * t, .22 + .4 * t], 0);
   }
   for (let i = 0; i < 5; i++) part(6, 20, [i * Math.PI * .4 + .3, 1, .42, .1], 3);
   part(8, 30, [.5, .34, .85, .2], 1);
@@ -595,10 +621,9 @@ function start() {
   }
   const mixn = (a, b, t) => a + (b - a) * t;
   function petalWidth([, layer, len, wid], v) {   // same arc as the shader, fully open
-    const a = mixn(.6, 1.3, layer), b = mixn(-.8, -.68, layer), th = a + b * v;
-    const r = .02 + .07 * layer + len * (Math.cos(a) - Math.cos(th)) / b;
-    const w = wid * Math.sqrt(v) * Math.sqrt(Math.max(0, 1 - v ** 7) + .02);
-    return 2 * r * Math.min(1.7, w / Math.max(r, .17));
+    const a = mixn(.12, 1.68, layer ** .8), b = mixn(-.42, -1.5, layer), th = a + b * Math.min(v, .72);
+    const r = .02 + .06 * layer + len * (Math.cos(a) - Math.cos(th)) / b + len * Math.max(0, v - .72) * Math.sin(th);
+    return 2 * r * Math.min(1.9, wid * v ** .34 * (1 - .1 * v * v) / Math.max(r, .15));
   }
   for (const [shape, kind] of parts) {
     const [, layer, len] = shape;
@@ -675,7 +700,7 @@ function start() {
     if (e.key === 'Enter' && document.activeElement === canvas) tap = 'any';
   });
 
-  if (!still) story.waiting();
+  if (still) story.begin(); else story.waiting();
   // Keep the screen awake: the bloom is longer than some phones wait before they dim.
   const stayAwake = () => navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {});
   document.addEventListener('visibilitychange', () => { if (begun && !document.hidden) stayAwake(); });
@@ -712,7 +737,7 @@ function start() {
     return best;
   }
 
-  const tiltAt = t => Math.max(.06, Math.min(1.35, .12 + .5 * t * t * (3 - 2 * t) + el));
+  const tiltAt = t => Math.max(.06, Math.min(1.35, .12 + .6 * t * t * (3 - 2 * t) + el));
   function camera(t) {
     const s = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
     const grow = s((t - .08) / .34), wide = s((t - .4) / .6);
@@ -747,10 +772,10 @@ function start() {
   const glow = document.getElementById('glow');
   let prev = performance.now();
   function frame(now) {
-    const dt = Math.min(.1, (now - prev) / 1000); prev = now;
+    const real = Math.min(1, (now - prev) / 1000), dt = Math.min(.1, real); prev = now;
     secs += dt;                                       // counts drawn frames only, so a hidden tab never misses the show
     if (tap && !begun) { begun = true; tap = null; story.begin(); stayAwake(); }
-    if (begun) play += dt;
+    if (begun) play += real;
     if (!isNaN(seek)) secs = play = seek + INTRO;
     const t = still ? 1 : Math.max(0, Math.min(1, (play - INTRO) / DURATION)), clock = still ? 0 : secs;
     if (!touches.size) {
@@ -758,7 +783,7 @@ function start() {
       if (!still && isNaN(seek)) az += dt * (.13 - .07 * hush);
     }
     el = Math.max(-.56, Math.min(1.23, el));
-    if (isNaN(seek)) story.tick(dt, t);
+    if (isNaN(seek)) story.tick(real, play, t);
     const quiet = document.body.classList.contains('quiet') ? 1 : 0, ease = 1 - Math.exp(-dt * 2.2);
     hush = still ? quiet : hush + (quiet - hush) * ease;
     lift = hot ? still ? 1 : Math.min(1, lift + dt / .95) : 0;
@@ -799,7 +824,7 @@ function start() {
 
     gl.enable(gl.DEPTH_TEST); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (tap) {
-      if (story.canTouch(t)) {
+      if (story.canTouch()) {
         const petals = ribbons.filter(r => r.kind === 0);
         const found = tap === 'any' ? petals[Math.floor(R() * petals.length)] : wordAt(tap, () => { draw(flower, 1); draw(picker, 1); gl.depthMask(true); });
         if (found) {
