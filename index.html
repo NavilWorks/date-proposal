@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070406">
+<meta name="description" content="A flower, made of words.">
+<title>A flower for you</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌹</text></svg>">
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+  html,body{margin:0;height:100%;background:#070406;overflow:hidden}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  canvas:active{cursor:grabbing}
+  pre{position:fixed;inset:0;margin:0;display:grid;place-content:center;color:#f06a8e;font:20px/1.3 ui-monospace,Menlo,Consolas,monospace}
+  [hidden]{display:none}
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="A rose made of words, blooming. Every word says I love you, each in a different language"></canvas>
+<pre id="fallback" hidden>@}--,--'-----</pre>
+<script>
+// ---- Things you may want to change ----
+// "I love you", checked against the reviewed translation tables at en.wiktionary.org/wiki/I_love_you.
+// Some languages change with who is speaking. These use a man speaking to a woman:
+// Amharic, Hebrew, Hindi, Punjabi, Vietnamese. After adding a phrase, run tools/build-fonts.py.
+const PHRASES = [
+  ["Afrikaans", "Ek het jou lief"],
+  ["Albanian", "Të dua"],
+  ["Amharic", "እወድሻለሁ"],
+  ["Arabic", "أحبك"],
+  ["Armenian", "Ես քեզ սիրում եմ"],
+  ["Assamese", "মই তোমাক ভাল পাওঁ"],
+  ["Asturian", "Quiérote"],
+  ["Azerbaijani", "Səni sevirəm"],
+  ["Bashkir", "Мин һине яратам"],
+  ["Basque", "Maite zaitut"],
+  ["Belarusian", "Я цябе кахаю"],
+  ["Bengali", "আমি তোমাকে ভালোবাসি"],
+  ["Breton", "Me da gar"],
+  ["Bulgarian", "Обичам те"],
+  ["Burmese", "နင်ကိုငါချစ်တယ်"],
+  ["Buryat", "Би шамдаа дуратайб"],
+  ["Catalan", "T’estimo"],
+  ["Cebuano", "Gihigugma ko ikaw"],
+  ["Central Bikol", "Padaba taka"],
+  ["Central Kurdish", "من عاشقی تۆم"],
+  ["Cherokee", "ᎬᎨᏳᎯ"],
+  ["Chichewa", "Ndimakukonda"],
+  ["Chickasaw", "Chiholloli"],
+  ["Chuvash", "Эпӗ сана юрататӑп"],
+  ["Cornish", "My a’th kar"],
+  ["Czech", "Miluji tě"],
+  ["Danish", "Jeg elsker dig"],
+  ["Dolgan", "Мин энигин таптыыбын"],
+  ["Dungan", "Вә нэ ни"],
+  ["Dutch", "Ik hou van jou"],
+  ["East Circassian", "Фӏыуэ узолъагъу"],
+  ["Eastern Mari", "Мый тыйым йӧратем"],
+  ["Egyptian Arabic", "بحبك"],
+  ["English", "I love you"],
+  ["Erzya", "Мон тонь вечктян"],
+  ["Estonian", "Ma armastan sind"],
+  ["Ewondo", "Ma ding wa"],
+  ["Faroese", "Eg elski teg"],
+  ["Finnish", "Minä rakastan sinua"],
+  ["Franco-Provençal", "Jo t’amo"],
+  ["French", "Je t’aime"],
+  ["Galician", "Ámote"],
+  ["Georgian", "მიყვარხარ"],
+  ["German", "Ich liebe dich"],
+  ["German Low German", "Ik leev di"],
+  ["Greek", "Σε αγαπώ"],
+  ["Greenlandic", "Asavakkit"],
+  ["Gujarati", "હું તને પ્રેમ કરું છું"],
+  ["Haitian Creole", "Mwen renmen ou"],
+  ["Hawaiian", "Aloha wau iā ʻoe"],
+  ["Hebrew", "אני אוהב אותך"],
+  ["Hiligaynon", "Palangga ta ka"],
+  ["Hindi", "मैं तुमसे प्यार करता हूँ"],
+  ["Hokkien", "我愛汝"],
+  ["Hungarian", "Szeretlek"],
+  ["Ibaloi", "Pipiyam taka"],
+  ["Icelandic", "Ég elska þig"],
+  ["Igbo", "Ahuru m gi na anya"],
+  ["Inari Sami", "Mun rähistâm tuu"],
+  ["Indonesian", "Aku cinta kamu"],
+  ["Inuktitut", "ᓇᒡᓕᒋᕙᒋᑦ"],
+  ["Irish", "Tá grá agam duit"],
+  ["Italian", "Ti amo"],
+  ["Jamaican Creole", "Mi love yuh"],
+  ["Japanese", "愛してる"],
+  ["Javanese", "Aku tresna sampeyan"],
+  ["Jingpho", "Nang hpe ngai tsaw ra ai"],
+  ["Kalmyk", "Би чамд дуртав"],
+  ["Kankanaey", "Laylaydek sik-a"],
+  ["Kannada", "ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ"],
+  ["Kapampangan", "Kaluguran daka"],
+  ["Karachay-Balkar", "Мен сени сюеме"],
+  ["Karelian", "Minä armastan sindai"],
+  ["Kazakh", "Мен сені сүйемін"],
+  ["Khakas", "Мин сағаа хынчам"],
+  ["Khmer", "ខ្ញុំស្រលាញ់អ្នក"],
+  ["Komi-Zyrian", "Ме тэнӧ радейта"],
+  ["Korean", "사랑해"],
+  ["Kumyk", "Мен сени сюемен"],
+  ["Kyrgyz", "Мен сени сүйөм"],
+  ["Lao", "ຂ້ອຍຮັກເຈົ້າ"],
+  ["Latin", "Te amo"],
+  ["Latvian", "Es tevi mīlu"],
+  ["Lezgi", "Заз вун кӏанзава"],
+  ["Lingala", "Nalingí yɔ̌"],
+  ["Lithuanian", "Aš tave myliu"],
+  ["Louisiana Creole", "Mo laime toi"],
+  ["Luo", "Aheri"],
+  ["Luxembourgish", "Ech hunn dech gär"],
+  ["Macedonian", "Те сакам"],
+  ["Malay", "Saya cintakan awak"],
+  ["Malayalam", "ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു"],
+  ["Maltese", "Inħobbok"],
+  ["Mandarin", "我愛你"],
+  ["Manx", "Ta graih aym ort"],
+  ["Marathi", "माझं तुझ्यावर प्रेम आहे"],
+  ["Mohawk", "Konoronhkwa"],
+  ["Moksha", "Мон тонь келькте"],
+  ["Mongolian", "Би чамд хайртай"],
+  ["Moore", "Mam nonga fo"],
+  ["Moroccan Arabic", "كنبغيك"],
+  ["Māori", "Kei te aroha au i a koe"],
+  ["Navajo", "Ayóóʼánííníshʼní"],
+  ["Nepali", "म तिमीलाई माया गर्छु"],
+  ["Northern Kurdish", "Ez ji te hez dikim"],
+  ["Northern Sami", "Mun ráhkistan du"],
+  ["Norwegian Bokmål", "Jeg elsker deg"],
+  ["Norwegian Nynorsk", "Eg elskar deg"],
+  ["Occitan", "T’aimi"],
+  ["Odia", "ମୁଁ ତୁମକୁ ଭଲପାଏ"],
+  ["Ojibwe", "Gizaagi’in"],
+  ["Pangasinan", "Inaro taka"],
+  ["Papiamentu", "Mi stima bo"],
+  ["Pashto", "تا سره مينه کوم"],
+  ["Persian", "دوستت دارم"],
+  ["Phuthi", "Giyakutshadza"],
+  ["Pipil", "Nimetztasujta"],
+  ["Polish", "Kocham cię"],
+  ["Portuguese", "Eu te amo"],
+  ["Punjabi", "ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ"],
+  ["Quechua", "Qanta munani"],
+  ["Romanian", "Te iubesc"],
+  ["Russian", "Я тебя люблю"],
+  ["Samoan", "ʻOu te alofa iate ʻoe"],
+  ["Sanskrit", "त्वयि स्निह्यामि"],
+  ["Scots", "A luive ye"],
+  ["Scottish Gaelic", "Tha gaol agam ort"],
+  ["Serbo-Croatian", "Volim te"],
+  ["Shona", "Ndinokuda"],
+  ["Shor", "Мен саға кӧленчам"],
+  ["Sinhala", "මම ඔයාට ආදරෙයි"],
+  ["Skolt Sami", "Mon rääʹǩǩstam tuu"],
+  ["Slovak", "Ľúbim ťa"],
+  ["Slovene", "Ljubim te"],
+  ["Somali", "Waan ku jeclahay"],
+  ["Southern Altai", "Мен сени сӱӱп јадым"],
+  ["Spanish", "Te quiero"],
+  ["Sranan Tongo", "Mi lobi yu"],
+  ["Sundanese", "Abdi bogoh ka anjeun"],
+  ["Swahili", "Nakupenda"],
+  ["Swazi", "Ngiyakutsandza"],
+  ["Swedish", "Jag älskar dig"],
+  ["Sylheti", "ꠀꠝꠤ ꠔꠥꠝꠣꠞꠦ ꠜꠣꠟꠣ ꠙꠣꠁ"],
+  ["Tabasaran", "Узуз уву ккунжазуз"],
+  ["Tagalog", "Mahal kita"],
+  ["Tahitian", "Ua here vau ia oe"],
+  ["Tajik", "Ман туро дӯст медорам"],
+  ["Tamil", "நான் உன்னைக் காதலிக்கிறேன்"],
+  ["Tatar", "Мин сине яратам"],
+  ["Telugu", "నేను నిన్ను ప్రేమిస్తున్నాను"],
+  ["Thai", "ฉันรักเธอ"],
+  ["Tok Pisin", "Mi lavim yu"],
+  ["Tswana", "Ke a go rata"],
+  ["Tumbuka", "Nkhukutemwa"],
+  ["Turkish", "Seni seviyorum"],
+  ["Turkmen", "Men seni söýýärin"],
+  ["Udmurt", "Мон тонэ яратӥсько"],
+  ["Ukrainian", "Я тебе кохаю"],
+  ["Urdu", "مجھے تم سے پیار ہے"],
+  ["Uzbek", "Men seni sevaman"],
+  ["Vietnamese", "Anh yêu em"],
+  ["Welsh", "Rwy’n dy garu di"],
+  ["West Frisian", "Ik hâld fan dy"],
+  ["White Hmong", "Kuv hlub koj"],
+  ["Wu", "我愛儂"],
+  ["Xhosa", "Ndiyakuthanda"],
+  ["Yakut", "Мин эйигин таптыыбын"],
+  ["Yiddish", "איך האָב דיך ליב"],
+  ["Yoruba", "Mo nífẹ̀ẹ́ rẹ"],
+  ["Yup'ik", "Kenkamken"],
+  ["Zazaki", "Ez to sinena"],
+  ["Zulu", "Ngiyakuthanda"]
+];
+const DURATION = 22;          // seconds from first letter to full bloom
+const SIZE = 1;               // word size: 0.8 = finer, 1.3 = chunkier
+// ---------------------------------------
+
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+if (!gl) {
+  canvas.hidden = true;
+  document.getElementById('fallback').hidden = false;
+} else {
+  // Wait for the fonts, but never leave anyone staring at black for more than 4 seconds.
+  const all = PHRASES.map(p => p[1]).join(' ');
+  Promise.race([document.fonts.load('40px Love', all), new Promise(r => setTimeout(r, 4000))]).then(start, start);
+}
+
+function start() {
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // The flower's shape. Both the dark petals and the words written on them use it.
+  const SHAPE = `
+  precision highp float;
+  attribute vec2 aUV;      // across, along
+  attribute vec4 aShape;   // angle, layer (0 inner, 1 outer), length, width
+  attribute vec2 aKindDelay;   // 0 petal, 1 leaf, 2 stem, 3 sepal, 4 loose letter; and how late it lands
+  #define aKind aKindDelay.x
+  uniform mat4 uView;
+  uniform vec3 uEye;
+  uniform float uT, uClock, uFlip;
+  varying vec3 vN, vP; varying vec2 vUV; varying float vKind, vLayer, vFade;
+
+  float ease(float a, float b, float x){ return smoothstep(a, b, x); }
+  float stemTop(){ return mix(.35, 1.5, ease(.08, .42, uT)); }
+  vec3 stemAt(float y){
+    float sway = sin(uClock * .7) * .035 * ease(.8, 1., uT);
+    return vec3(.09 * sin(y * 1.7) + sway * y * y * .4, y, .05 * sin(y * 2.3));
+  }
+  vec3 place(vec2 q){
+    float ang = aShape.x, layer = aShape.y, len = aShape.z, wid = aShape.w;
+    if (aKind > 1.5 && aKind < 2.5) {
+      float y = q.y * stemTop();
+      return stemAt(y) + vec3(cos(q.x * 3.14159), 0., sin(q.x * 3.14159)) * .042;
+    }
+    if (aKind > .5 && aKind < 1.5) {
+      float g = ease(.2 + layer * .12, .5 + layer * .12, uT);
+      float w = wid * g * sin(3.14159 * pow(q.y, .75));
+      float r = len * g * q.y;
+      float y = stemTop() * layer + g * (.42 * q.y - .5 * q.y * q.y) + abs(q.x) * w * .35;
+      vec2 d = vec2(cos(ang), sin(ang));
+      vec3 base = stemAt(stemTop() * layer);
+      return vec3(base.x + d.x * r - d.y * q.x * w, y, base.z + d.y * r + d.x * q.x * w);
+    }
+    float sepal = step(2.5, aKind);
+    float open = ease(.34 + (1. - layer) * .3, .66 + (1. - layer) * .3, uT);
+    float size = mix(.42, 1., ease(.05, .45, uT)) * mix(.82, 1., open);
+    // Each petal is an arc. a is its starting lean, b is how much it curls along the way.
+    float a = mix(1.15, mix(.6, 1.3, layer), open);
+    float b = mix(-1.75, mix(-.8, -.68, layer), open);
+    if (sepal > .5) { a = mix(1.1, 1.45, open); b = mix(-1.3, .35, open); }
+    float th = a + b * q.y;
+    float r = (.02 + .07 * layer) + len * (cos(a) - cos(th)) / b;
+    float y = len * (sin(th) - sin(a)) / b;
+    float w = wid * pow(q.y, .5) * sqrt(max(0., 1. - pow(q.y, 7.)) + .02);
+    if (sepal > .5) w = wid * sin(3.14159 * pow(q.y * .97 + .02, .6));
+    float turn = clamp(w / max(r, .17), 0., 1.7);
+    float phi = ang + q.x * turn;
+    float edge = q.y * q.y * q.y * open;
+    y += edge * (.02 * sin(q.x * 4. + ang * 5.) - (.05 + .1 * layer) * q.x * q.x - .07 * layer);
+    r += edge * (.02 * cos(q.x * 5. + ang * 3.) + .1 * layer);
+    return stemAt(stemTop()) + vec3(cos(phi) * r, y - .02 * layer, sin(phi) * r) * size;
+  }
+  vec4 project(vec3 p){
+    p.y = p.y * uFlip - (uFlip < 0. ? .03 : 0.);
+    return uView * vec4(p, 1.);
+  }
+  void surface(){
+    vec3 p = place(aUV);
+    float e = .02;
+    vec3 du = place(aUV + vec2(e, 0.)) - place(aUV - vec2(e, 0.));
+    vec3 dv = place(aUV + vec2(0., e * .5)) - place(aUV - vec2(0., e * .5));
+    vN = normalize(cross(du, dv) + 1e-7);
+    vP = p; vUV = aUV; vKind = aKind; vLayer = aShape.y;
+    vFade = uFlip < 0. ? .5 * exp(-p.y * .42) : 1.;
+  }`;
+  const FLOWER_VS = SHAPE + `
+  void main(){ surface(); gl_Position = project(vP); }`;
+  const LIGHT = `
+  precision highp float;
+  uniform vec3 uEye;
+  varying vec3 vN, vP; varying vec2 vUV; varying float vKind, vLayer, vFade;
+  vec3 lit(){
+    vec3 n = normalize(vN), v = normalize(uEye - vP);
+    if (dot(n, v) < 0.) n = -n;
+    float key = max(dot(n, normalize(vec3(-.45, .8, .5))), 0.);
+    float fill = max(dot(n, normalize(vec3(.8, .1, -.4))), 0.);
+    float rim = pow(1. - max(dot(n, v), 0.), 3.);
+    vec3 c;
+    if (vKind < .5) {
+      float tip = smoothstep(.2, .95, vUV.y);
+      float lip = smoothstep(.88, .99, max(vUV.y, abs(vUV.x) * smoothstep(.45, .8, vUV.y)));
+      c = mix(vec3(.62, .02, .08), vec3(1., .13, .24), tip);
+      c = mix(c, vec3(1., .6, .66), lip * .6);
+      c *= (.38 + .62 * tip * tip) * (.34 + .9 * key + .3 * fill) + rim * .15;
+      c *= mix(.85, 1.05, vLayer);
+    } else {
+      c = vec3(.16, .52, .28) * (.3 + .9 * key + .3 * fill);
+      if (vKind < 1.5) c += vec3(.12, .2, .1) * (1. - smoothstep(0., .14, abs(vUV.x)));
+    }
+    return c * vFade;
+  }`;
+  // The petals themselves stay nearly black. They give the words depth and hide what is behind them.
+  const FLOWER_FS = LIGHT + `
+  uniform float uT;
+  void main(){ gl_FragColor = vec4(max(lit() * vec3(.26, .2, .2) * smoothstep(.12, .3, uT), vec3(.027, .016, .024)), 1.); }`;
+
+  // Every phrase is a ribbon. It drifts flat on the screen, then lands and bends along its petal.
+  const TEXT_VS = SHAPE + `
+  attribute vec4 aTex;     // 0..1 along the phrase, row in the sheet, start and end column
+  attribute vec4 aRand;
+  attribute vec2 aFlat;    // corner of the ribbon while it floats, in letter heights
+  uniform vec2 uRes, uMouse;
+  uniform float uPx, uShare;
+  varying vec4 vTex; varying float vLand, vGlow;
+  void main(){
+    surface();
+    bool loose = aKind > 3.5;
+    float late = aRand.z * .75 + aKindDelay.y;
+    float land = clamp((uT * 6.5 - .45 - late) / .75, 0., 1.);
+    land = land * land * (3. - 2. * land);
+    vec2 home = vec2(0.); float depth = 1.;
+    if (loose) {
+      vec4 c = project(stemAt(stemTop() + .2));
+      home = c.xy / c.w;
+      if (aRand.w < .5) land = 0.;            // half of the loose letters never settle
+    } else {
+      vec3 eye = vec3(uEye.x, uEye.y * uFlip, uEye.z);
+      vec4 c = project(vP + normalize(eye - vP) * .025);
+      home = c.xy / c.w; depth = c.z / c.w;
+    }
+    float up = fract(aRand.y + uClock * .012 * (.4 + aRand.z));
+    vec2 px = vec2(aRand.x + sin(uClock * .25 + aRand.z * 40.) * .02, up * 1.1 - .05) * uRes;
+    float tilt = (fract(aRand.z * 7.) - .5) * .5 + sin(uClock * .4 + aRand.x * 20.) * .12;
+    px += mat2(cos(tilt), sin(tilt), -sin(tilt), cos(tilt)) * aFlat * uPx * (.7 + .6 * aRand.z);
+    px = mix(px, (home * .5 + .5) * uRes, land);
+    vec2 d = px - uMouse; float m = length(d) / (uPx * 5.);
+    px += normalize(d + .001) * exp(-m * m) * uPx * 1.2;
+    gl_Position = vec4(px / uRes * 2. - 1., loose ? .999 : mix(-.9, depth, step(.6, land)), 1.);
+
+    float drift = (.35 + .65 * aRand.z) * sin(up * 3.14159) * smoothstep(0., .04, uT + step(.999, uT));
+    vGlow = loose ? drift * (1. - land) : mix(aRand.w < uShare ? drift : 0., 1., land);
+    if (!loose) vGlow *= .92 + .1 * sin(uClock * 1.6 + aRand.z * 30.);
+    if (uFlip < 0. && land < .6) vGlow = 0.;  // only words that have landed get a reflection
+    vLand = land; vTex = aTex;
+  }`;
+  const TEXT_FS = LIGHT + `
+  uniform sampler2D uSheet; uniform float uMirror;
+  varying vec4 vTex; varying float vLand, vGlow;
+  void main(){
+    // Seen from behind, a word would read backwards. Turn it round so it never does.
+    bool back = gl_FrontFacing ? uMirror > .5 : uMirror < .5;
+    float x = back ? 1. - vTex.x : vTex.x;
+    float a = texture2D(uSheet, vec2(mix(vTex.z, vTex.w, x), vTex.y), -.7).a * min(vGlow, 1.);
+    vec3 c = mix(vec3(1., .24, .36), pow(max(lit(), 0.), vec3(.6)) * 1.5, vLand);
+    gl_FragColor = vec4(min(c, 1.) * a, a);
+  }`;
+
+  function program(vs, fs, attribs) {
+    const p = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+      gl.attachShader(p, s);
+    }
+    attribs.forEach((n, i) => gl.bindAttribLocation(p, i, n));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+    const u = {};
+    for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) {
+      const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n);
+    }
+    return { p, u };
+  }
+  const flower = program(FLOWER_VS, FLOWER_FS, ['aUV', 'aShape', 'aKindDelay']);
+  const text = program(TEXT_VS, TEXT_FS, ['aUV', 'aShape', 'aKindDelay', 'aTex', 'aRand', 'aFlat']);
+
+  // Geometry: flat patches. The shader bends them into petals, leaves and stem.
+  const verts = [], index = [];
+  function patch(nu, nv, shape, kind) {
+    const base = verts.length / 8;
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++)
+      verts.push(i / nu * 2 - 1, j / nv, ...shape, kind, 0);
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const a = base + j * (nu + 1) + i, b = a + nu + 1;
+      index.push(a, a + 1, b, b, a + 1, b + 1);
+    }
+  }
+  const PETALS = 28, GOLDEN = Math.PI * (3 - Math.sqrt(5)), parts = [];
+  const part = (nu, nv, shape, kind) => { patch(nu, nv, shape, kind); parts.push([shape, kind]); };
+  for (let i = 0; i < PETALS; i++) {
+    const t = i / (PETALS - 1);
+    part(18, 32, [i * GOLDEN, t, .68 + .48 * t, .22 + .36 * t], 0);
+  }
+  for (let i = 0; i < 5; i++) part(6, 20, [i * Math.PI * .4 + .3, 1, .42, .1], 3);
+  part(8, 30, [.5, .34, .85, .2], 1);
+  part(8, 30, [3.5, .56, .72, .17], 1);
+  part(10, 40, [0, 0, 0, 0], 2);
+
+  // The word sheet. The browser draws each phrase whole, so joined scripts stay joined.
+  const SHEET = 2048, ROW = 64, sheet = document.createElement('canvas');
+  sheet.width = sheet.height = SHEET;
+  const pen = sheet.getContext('2d');
+  pen.fillStyle = '#fff'; pen.textBaseline = 'alphabetic';
+  let penX = 0, penY = 0;
+  function write(str) {
+    const font = px => pen.font = `600 ${px}px Love, "Noto Serif", Georgia, serif`;
+    font(44);
+    let m = pen.measureText(str);
+    const tall = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+    const px = Math.min(44, 44 * (ROW - 8) / tall, 44 * (SHEET / 2) / m.width);
+    font(px); m = pen.measureText(str);
+    const left = Math.max(0, m.actualBoundingBoxLeft), w = Math.ceil(left + Math.max(m.width, m.actualBoundingBoxRight)) + 8;
+    if (penX + w > SHEET) { penX = 0; penY += ROW; }
+    if (penY + ROW > SHEET) return null;
+    const y = penY + (ROW + m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+    pen.fillText(str, penX + 4 + left, y);
+    const cell = { x0: penX / SHEET, x1: (penX + w) / SHEET, y0: penY / SHEET, y1: (penY + ROW) / SHEET, wide: w / ROW };
+    penX += w;
+    return cell;
+  }
+  // Most languages here use Latin or Cyrillic, so every other script gets extra turns to be seen.
+  const rare = str => !/[\p{Script=Latin}\p{Script=Cyrillic}]/u.test(str);
+  const cells = PHRASES.map(p => ({ ...write(p[1]), turns: rare(p[1]) ? 3 : 1 })).filter(c => c.wide);
+  // Loose letters: one real letter, with its vowel signs, from each phrase.
+  const cut = window.Intl && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+  const seen = new Set(), letters = [];
+  if (cut) for (const [, p] of PHRASES) {
+    const g = [...cut.segment(p)].map(s => s.segment).filter(s => /\p{L}/u.test(s) && !seen.has(s));
+    if (!g.length) continue;
+    const l = g[Math.floor(Math.random() * g.length)]; seen.add(l);
+    const c = write(l); if (c) letters.push(...Array(rare(l) ? 3 : 1).fill(c));
+  }
+
+  // Lay the phrases out along the flower.
+  const words = [], wordIndex = [], R = Math.random;
+  let bag = [];
+  const draw = room => {               // next phrase that fits; the bag makes sure every language gets used
+    if (bag.length < 12) bag = cells.flatMap(c => Array(c.turns).fill(c)).map(c => [R(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]).concat(bag);
+    for (let i = bag.length - 1; i >= bag.length - 12; i--) if (bag[i].wide <= room) return bag.splice(i, 1)[0];
+    return null;
+  };
+  function ribbon(c, steps, at, shape, kind, delay) {
+    const base = words.length / 18, r = [R(), R(), R(), R()];
+    for (let i = 0; i <= steps; i++) for (let j = 0; j < 2; j++) {
+      const s = i / steps;
+      words.push(...at(s, j), ...shape, kind, delay, s, j ? c.y0 : c.y1, c.x0, c.x1, ...r, (s - .5) * c.wide, j - .5);
+    }
+    for (let i = 0; i < steps; i++) {
+      const a = base + i * 2;
+      wordIndex.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+  }
+  // Fill one line of a given length and height. put(cell, from, to) gets positions in 0..1.
+  function fill(length, height, put) {
+    const row = []; let used = 0, c;
+    while ((c = draw(length / height * 1.08 - used))) { row.push(c); used += c.wide; }
+    if (!row.length && length / height > 2) { c = bag.pop(); row.push(c); used = c.wide; }
+    const squeeze = Math.min(1.12, length / height / used), gap = Math.max(0, 1 - used * squeeze * height / length) / (row.length || 1);
+    let x = gap / 2;
+    for (const c of row) { const w = c.wide * squeeze * height / length; put(c, x, x + w); x += w + gap; }
+  }
+  const mixn = (a, b, t) => a + (b - a) * t;
+  function petalWidth([, layer, len, wid], v) {   // same arc as the shader, fully open
+    const a = mixn(.6, 1.3, layer), b = mixn(-.8, -.68, layer), th = a + b * v;
+    const r = .02 + .07 * layer + len * (Math.cos(a) - Math.cos(th)) / b;
+    const w = wid * Math.sqrt(v) * Math.sqrt(Math.max(0, 1 - v ** 7) + .02);
+    return 2 * r * Math.min(1.7, w / Math.max(r, .17));
+  }
+  for (const [shape, kind] of parts) {
+    const [, layer, len] = shape;
+    if (kind === 0) {
+      const h = mixn(.07, .088, layer) * SIZE, dv = h / len;
+      for (let top = .985; top - dv > .16; top -= dv * .93) {
+        const width = petalWidth(shape, top - dv / 2) * .97;
+        fill(width, h, (c, a, b) => ribbon(c, 8, (s, j) => [(a + (b - a) * s) * 1.94 - .97, top - dv + dv * j], shape, 0, .1 * layer));
+      }
+    } else {                                      // leaves, sepals and stem: words run lengthwise, like veins
+      const lines = kind === 1 ? 5 : kind === 2 ? 5 : 2;
+      const length = kind === 2 ? 1.5 : len, h = kind === 1 ? .07 : kind === 2 ? .055 : .075;
+      for (let k = 0; k < lines; k++) fill(length * .94, h, (c, a, b) => ribbon(c, 10,
+        (s, j) => [1 - (k + 1 - j) / lines * 2, .03 + .94 * (a + (b - a) * s)], shape, kind, kind === 1 ? .75 + layer : 0));
+    }
+  }
+  const settled = wordIndex.length;
+  const dust = letters.length ? letters : cells;
+  for (let i = 0; i < 150; i++) ribbon(dust[Math.floor(R() * dust.length)], 1, () => [0, .5], [0, 0, 1, 1], 4, 0);
+  const phraseCount = (settled / 6) / 8;
+
+  const buffer = (type, data) => { const b = gl.createBuffer(); gl.bindBuffer(type, b); gl.bufferData(type, data, gl.STATIC_DRAW); return b; };
+  const flowerBuf = buffer(gl.ARRAY_BUFFER, new Float32Array(verts)), flowerIdx = buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(index));
+  const wordBuf = buffer(gl.ARRAY_BUFFER, new Float32Array(words)), wordIdx = buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(wordIndex));
+
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+  if (sharp) gl.texParameteri(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+
+  let W, H, dpr, wordPx, share;
+  function resize() {
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    W = canvas.width = Math.round(innerWidth * dpr);
+    H = canvas.height = Math.round(innerHeight * dpr);
+    wordPx = Math.max(15, Math.min(22, Math.min(innerWidth, innerHeight) / 34)) * dpr;   // while floating
+    share = Math.min(.6, innerWidth * innerHeight / 7000 / phraseCount);                 // so small screens don't clog
+  }
+  addEventListener('resize', resize); resize();
+
+  // Drag to turn, scroll or pinch to zoom, double-tap or R to replay.
+  let az = .6, el = .46, zoom = 1, vaz = 0, vel = 0, mouse = [-1e4, -1e4], began = performance.now();
+  const touches = new Map(); let pinch = 0;
+  const setZoom = z => zoom = Math.max(.45, Math.min(1.5, z));
+  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); touches.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; });
+  canvas.addEventListener('pointermove', e => {
+    mouse = e.pointerType === 'mouse' && !touches.size ? [e.clientX * dpr, H - e.clientY * dpr] : [-1e4, -1e4];
+    const last = touches.get(e.pointerId); if (!last) return;
+    const dx = e.clientX - last[0], dy = e.clientY - last[1];
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touches.size === 1) { vaz = -dx * .006; vel = dy * .005; az += vaz; el += vel; }
+    else {
+      const [a, b] = [...touches.values()], gap = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch) setZoom(zoom * pinch / gap); pinch = gap;
+    }
+  });
+  const lift = e => { touches.delete(e.pointerId); pinch = 0; };
+  canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
+  canvas.addEventListener('pointerleave', () => mouse = [-1e4, -1e4]);
+  canvas.addEventListener('wheel', e => { e.preventDefault(); setZoom(zoom * Math.exp(e.deltaY * .001)); }, { passive: false });
+  const replay = () => { began = performance.now(); };
+  canvas.addEventListener('dblclick', replay);
+  addEventListener('keydown', e => { if (e.key === 'r' || e.key === 'R') replay(); });
+
+  function camera(t) {
+    const s = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+    const grow = s((t - .08) / .34), wide = s((t - .4) / .6);
+    const lookY = .5 + .75 * grow - .3 * wide;
+    const aspect = W / H, fov = .62, f = 1 / Math.tan(fov / 2);
+    const fit = Math.max(1, .82 / aspect);
+    const dist = (2.7 + 1.5 * grow + 1.3 * wide) * fit * zoom;
+    const eye = [Math.sin(az) * Math.cos(el) * dist, lookY + Math.sin(el) * dist, Math.cos(az) * Math.cos(el) * dist];
+    const z = [eye[0], eye[1] - lookY, eye[2]].map(v => v / dist);
+    const xl = Math.hypot(z[0], z[2]), x = [z[2] / xl, 0, -z[0] / xl];
+    const y = [z[1] * x[2], z[2] * x[0] - z[0] * x[2], -z[1] * x[0]];
+    const dot = a => -(a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2]);
+    const n = .1, far = 60, A = (far + n) / (n - far), B = 2 * far * n / (n - far), fx = f / aspect;
+    return { eye, m: new Float32Array([
+      x[0] * fx, y[0] * f, z[0] * A, -z[0], x[1] * fx, y[1] * f, z[1] * A, -z[1],
+      x[2] * fx, y[2] * f, z[2] * A, -z[2], dot(x) * fx, dot(y) * f, dot(z) * A + B, -dot(z)]) };
+  }
+  function use(prog, buf, idx, sizes) {
+    gl.useProgram(prog.p);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idx);
+    const stride = sizes.reduce((a, b) => a + b) * 4;
+    let off = 0;
+    for (let i = 0; i < 6; i++) {
+      if (!sizes[i]) { gl.disableVertexAttribArray(i); continue; }
+      gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, sizes[i], gl.FLOAT, false, stride, off); off += sizes[i] * 4;
+    }
+  }
+
+  const seek = parseFloat(new URLSearchParams(location.search).get('t'));  // ?t=12 freezes that second
+  let prev = performance.now();
+  function frame(now) {
+    const dt = Math.min(.05, (now - prev) / 1000); prev = now;
+    const secs = isNaN(seek) ? (now - began) / 1000 : seek;
+    const t = still ? 1 : Math.min(1, secs / DURATION), clock = still ? 0 : secs;
+    if (!touches.size) {
+      const drag = Math.pow(.05, dt); vaz *= drag; vel *= drag; az += vaz; el += vel;
+      if (!still && isNaN(seek)) az += dt * .13;
+    }
+    el = Math.max(.06, Math.min(1.35, el));
+    const cam = camera(t);
+
+    gl.viewport(0, 0, W, H);
+    gl.clearColor(.027, .016, .024, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    for (const flip of [-1, 1]) {
+      for (const prog of [flower, text]) {
+        const solid = prog === flower, u = prog.u;
+        if (solid) use(prog, flowerBuf, flowerIdx, [2, 4, 2]);
+        else use(prog, wordBuf, wordIdx, [2, 4, 2, 4, 4, 2]);
+        gl.uniformMatrix4fv(u.uView, false, cam.m); gl.uniform3fv(u.uEye, cam.eye);
+        gl.uniform1f(u.uT, t); gl.uniform1f(u.uClock, clock); gl.uniform1f(u.uFlip, flip);
+        if (solid) {
+          gl.disable(gl.BLEND); gl.depthMask(true);
+          gl.drawElements(gl.TRIANGLES, index.length, gl.UNSIGNED_SHORT, 0);
+        } else {
+          gl.enable(gl.BLEND); gl.depthMask(false);
+          gl.uniform2f(u.uRes, W, H); gl.uniform2fv(u.uMouse, mouse); gl.uniform1f(u.uPx, wordPx);
+          gl.uniform1f(u.uShare, share); gl.uniform1f(u.uMirror, flip < 0 ? 1 : 0); gl.uniform1i(u.uSheet, 0);
+          gl.drawElements(gl.TRIANGLES, flip < 0 ? settled : wordIndex.length, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+      gl.depthMask(true);
+      gl.clear(gl.DEPTH_BUFFER_BIT);                  // the real flower always sits over its reflection
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+  canvas.addEventListener('webglcontextrestored', () => location.reload());
+}
+</script>
+</body>
+</html>
