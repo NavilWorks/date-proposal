@@ -24,6 +24,7 @@ noto-sans-syloti-nagri""".split()
 html = open(f"{ROOT}/index.html", encoding="utf-8").read()
 block = re.search(r"const PHRASES = (\[.*?\n\]);", html, re.S).group(1)
 phrases = [p[1] for p in json.loads(re.sub(r",\s*\]$", "]", block))]
+VOICE = "cormorant-garamond"   # the lines she reads
 need = {ord(c) for p in phrases for c in p if not c.isspace()}
 cache = os.environ.get("FONT_CACHE") or tempfile.mkdtemp()
 
@@ -43,7 +44,19 @@ def download(name):
         t.extractall(folder, filter="data")
 
 with ThreadPoolExecutor(4) as pool:
-    list(pool.map(download, FONTS))
+    list(pool.map(download, FONTS + [VOICE]))
+
+def save(font, chars, name, family):
+    opt = subset.Options(flavor="woff2", layout_features=["*"], notdef_outline=True, drop_tables=["meta"])
+    s = subset.Subsetter(opt)
+    s.populate(unicodes=chars | {0x20, 0x200C, 0x200D, 0x25CC})
+    s.subset(font)
+    subset.save_font(font, f"{ROOT}/fonts/{name}.woff2", opt)
+    rng = ",".join(f"U+{c:X}" for c in sorted(chars | {0x20}))
+    css.append(f"@font-face{{font-family:{family};src:url({name}.woff2) format('woff2');unicode-range:{rng}}}")
+
+voice = next(f for f in glob.glob(f"{cache}/{VOICE}/package/**/*.ttf", recursive=True) if "500" in f and "Italic" in f)
+save(TTFont(voice), set(range(0x20, 0x180)) | {0x2018, 0x2019, 0x201C, 0x201D, 0x2026}, VOICE, "Voice")
 for name in FONTS:
     folder = f"{cache}/{name}"
     files = [f for f in glob.glob(f"{folder}/package/**/*.ttf", recursive=True) if "Italic" not in f]
@@ -53,13 +66,7 @@ for name in FONTS:
     if not mine:
         continue
     need -= mine
-    opt = subset.Options(flavor="woff2", layout_features=["*"], notdef_outline=True)
-    s = subset.Subsetter(opt)
-    s.populate(unicodes=mine | {0x20, 0x200C, 0x200D, 0x25CC})
-    s.subset(font)
-    subset.save_font(font, f"{ROOT}/fonts/{name}.woff2", opt)
-    rng = ",".join(f"U+{c:X}" for c in sorted(mine))
-    css.append(f"@font-face{{font-family:Love;src:url({name}.woff2) format('woff2');unicode-range:{rng}}}")
+    save(font, mine, name, "Love")
 open(f"{ROOT}/fonts/fonts.css", "w").write("\n".join(css) + "\n")
 if need:
     sys.exit("no font for: " + " ".join(f"{chr(c)} U+{c:04X} {unicodedata.name(chr(c), '?')}" for c in sorted(need)))
