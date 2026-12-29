@@ -255,6 +255,7 @@ const PHRASES = [
   ["Zazaki", "Ez to sinena"],
   ["Zulu", "Ngiyakuthanda"]
 ];
+const HER_LANGUAGE = 'Hindi'; // the last petal is always this one. Use a name from PHRASES
 const INTRO = 6;              // seconds for the two opening lines, before the words gather
 const DURATION = 22;          // seconds from first letter to full bloom
 const SIZE = 1;               // word size: 0.8 = finer, 1.3 = chunkier
@@ -295,13 +296,15 @@ function storyBegins(rose) {
     begin() { phase = 'bloom'; show(null); },
     waiting() { $('hint').textContent = 'Tap to begin'; show('hint'); },
     reset() { phase = 'bloom'; taps = open = idle = 0; show(null); },
+    isLast: () => taps === PETALS_TO_READ - 1,
     canTouch: () => phase === 'touch' && taps < PETALS_TO_READ,
     // Puts the word on the card and says where it is, so the ribbon can fly there.
     read([lang, phrase], wide) {
       const w = $('card').children[0], size = Math.min(innerHeight < 480 ? 34 : 46, innerWidth * .88 / (wide * 64 / 44));
       w.textContent = phrase; w.style.fontSize = size + 'px';
       const love = '“I love you”';
-      $('card').children[1].textContent = lang === 'English' ? 'English. This one you knew.'
+      $('card').children[1].textContent = taps === PETALS_TO_READ - 1 && lang === HER_LANGUAGE ? `And ${lang}. This one you know.`
+        : lang === 'English' ? 'English. This one you knew.'
         : [`That’s ${love} in ${lang}.`, `${lang}. Also ${love}.`, `${lang}. You may be noticing a theme.`, `${lang}. Still ${love}.`][taps] || `${love}, in ${lang}.`;
       taps++; idle = 0; open = .001; show('card');
       const b = w.getBoundingClientRect();
@@ -317,7 +320,7 @@ function storyBegins(rose) {
       if (phase !== 'touch') return;
       idle += dt;
       // The last word stays up long enough to read, then the question. Extra taps cannot delay it.
-      if (idle > (taps >= PETALS_TO_READ ? 4.2 : taps ? 14 : 24)) return ask();
+      if (idle > (taps >= PETALS_TO_READ ? 5.5 : taps ? 14 : 24)) return ask();
       if (open && taps < PETALS_TO_READ && (open += dt) > 5) {
         open = 0; rose.drop();
         const left = PETALS_TO_READ - taps;
@@ -600,7 +603,7 @@ function start() {
   };
   function ribbon(c, steps, at, shape, kind, delay) {
     const base = words.length / 20, r = [R(), R(), R(), R()], id = [ribbons.length % 256 / 255, (ribbons.length >> 8) / 255];
-    ribbons.push({ cell: c, id, kind, from: wordIndex.length, count: steps * 6 });
+    ribbons.push({ cell: c, id, kind, base, from: wordIndex.length, count: steps * 6 });
     for (let i = 0; i <= steps; i++) for (let j = 0; j < 2; j++) {
       const s = i / steps;
       words.push(...at(s, j), ...shape, kind, delay, s, j ? c.y0 : c.y1, c.x0, c.x1, ...r, (s - .5) * c.wide, j - .5, ...id);
@@ -609,6 +612,17 @@ function start() {
       const a = base + i * 2;
       wordIndex.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
     }
+  }
+  // Give a ribbon a different phrase, on the petal where it already sits.
+  function rewrite(rib, c) {
+    rib.cell = c;
+    for (let v = 0; v < rib.count / 3 + 2; v++) {
+      const k = (rib.base + v) * 20, j = v % 2;
+      words[k + 9] = j ? c.y0 : c.y1; words[k + 10] = c.x0; words[k + 11] = c.x1;
+      words[k + 16] = (words[k + 8] - .5) * c.wide;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, wordBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, rib.base * 80, new Float32Array(words.slice(rib.base * 20, (rib.base + rib.count / 3 + 2) * 20)));
   }
   // Fill one line of a given length and height. put(cell, from, to) gets positions in 0..1.
   function fill(length, height, put) {
@@ -670,6 +684,7 @@ function start() {
 
   // Drag to turn, scroll or pinch to zoom, tap a word to read it, R to replay.
   let az = .6, el = 0, zoom = 1, vaz = 0, vel = 0, mouse = [-1e4, -1e4], secs = 0, play = 0, begun = still, down = null, tap = null;
+  const told = new Set();   // languages she has already been shown
   let hot = null, lift = 0, hush = 0, drift = 0, happy = 0, sweep = -9;
   const touches = new Map(); let pinch = 0;
   const setZoom = z => zoom = Math.max(.45, Math.min(1.5, z));
@@ -693,7 +708,7 @@ function start() {
   canvas.addEventListener('pointercancel', release);
   canvas.addEventListener('pointerleave', () => mouse = [-1e4, -1e4]);
   canvas.addEventListener('wheel', e => { e.preventDefault(); setZoom(zoom * Math.exp(e.deltaY * .001)); }, { passive: false });
-  const replay = () => { secs = play = 0; hot = null; happy = 0; sweep = -9; el = 0; zoom = 1; story.reset(); };
+  const replay = () => { secs = play = 0; hot = null; told.clear(); happy = 0; sweep = -9; el = 0; zoom = 1; story.reset(); };
   const story = storyBegins({ replay, drop: () => hot = null, joy: () => { happy = 1; sweep = 0; } });
   addEventListener('keydown', e => {
     if (e.key === 'r' || e.key === 'R') replay();
@@ -828,6 +843,13 @@ function start() {
         const petals = ribbons.filter(r => r.kind === 0);
         const found = tap === 'any' ? petals[Math.floor(R() * petals.length)] : wordAt(tap, () => { draw(flower, 1); draw(picker, 1); gl.depthMask(true); });
         if (found) {
+          const lang = c => c.phrase[0], hers = cells.find(c => lang(c) === HER_LANGUAGE);
+          if (story.isLast() && hers) rewrite(found, hers);
+          else if (lang(found.cell) === HER_LANGUAGE || told.has(lang(found.cell))) {
+            const fresh = cells.filter(c => lang(c) !== HER_LANGUAGE && !told.has(lang(c)));
+            rewrite(found, fresh[Math.floor(R() * fresh.length)]);
+          }
+          told.add(lang(found.cell));
           const spot = story.read(found.cell.phrase, found.cell.wide);
           hot = { ...found, at: [spot.x * dpr, H - spot.y * dpr], px: spot.size * 64 / 44 * dpr }; lift = 0;
           if (navigator.vibrate) navigator.vibrate(12);
