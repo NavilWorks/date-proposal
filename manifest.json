@@ -1,0 +1,9 @@
+{
+  "name": "Rose",
+  "short_name": "Rose",
+  "start_url": "/",
+  "display": "fullscreen",
+  "background_color": "#070406",
+  "theme_color": "#070406",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }]
+}
