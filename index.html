@@ -18,8 +18,8 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌹</text></svg>">
 <link rel="stylesheet" href="fonts/fonts.css">
 <style>
-  html,body{margin:0;height:100%;background:#070406;overflow:hidden}
-  body{touch-action:none;user-select:none;-webkit-user-select:none}
+  html,body{margin:0;height:100%;background:#070406;overflow:hidden;touch-action:none}
+  body{transform-origin:0 0;touch-action:none;user-select:none;-webkit-user-select:none}
   canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
   canvas:active{cursor:grabbing}
   #film{position:fixed;left:0;top:0;width:8px;height:8px;pointer-events:none}   /* only read, never seen: #page covers it */
@@ -268,6 +268,24 @@ const DURATION = 22;          // seconds from first letter to full bloom
 const SIZE = 1;               // word size: 0.8 = finer, 1.3 = chunkier
 // ---------------------------------------
 
+// A trackpad pinch can zoom the browser itself, and the browser remembers it: the page then shows one blown up corner.
+// So the pinch is blocked, and if the page is zoomed anyway, the whole scene is fitted back into what is visible.
+const lens = {
+  k: 1, left: 0, top: 0,
+  get w() { return this.k > 1 ? Math.round(visualViewport.width * this.k) : innerWidth; },
+  get h() { return this.k > 1 ? Math.round(visualViewport.height * this.k) : innerHeight; },
+  x(e) { return (e.clientX - this.left) * this.k; },
+  y(e) { return (e.clientY - this.top) * this.k; },
+  fit() {
+    const v = visualViewport, on = v.scale > 1.01;
+    lens.k = on ? v.scale : 1; lens.left = on ? v.offsetLeft : 0; lens.top = on ? v.offsetTop : 0;
+    document.body.style.transform = on ? `translate(${lens.left}px,${lens.top}px) scale(${1 / lens.k})` : '';
+  }
+};
+if (window.visualViewport) { for (const k of ['resize', 'scroll']) visualViewport.addEventListener(k, lens.fit); lens.fit(); }
+addEventListener('wheel', e => e.preventDefault(), { passive: false });
+for (const k of ['gesturestart', 'gesturechange']) document.addEventListener(k, e => e.preventDefault(), { passive: false });
+
 const canvas = document.getElementById('c');
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let begun = still, done = false;   // she has tapped; she has said yes
@@ -345,7 +363,7 @@ function storyBegins(rose) {
     canTouch: () => phase === 'touch' && taps < PETALS_TO_READ,
     // Puts the word on the card and says where it is, so the ribbon can fly there.
     read([lang, phrase], wide) {
-      const w = $('card').children[0], size = Math.min(innerHeight < 480 ? 34 : 46, innerWidth * .88 / (wide * 64 / 44));
+      const w = $('card').children[0], size = Math.min(lens.h < 480 ? 34 : 46, lens.w * .88 / (wide * 64 / 44));
       w.textContent = phrase; w.style.fontSize = size + 'px';
       const love = '“I love you”';
       $('card').children[1].textContent = taps === PETALS_TO_READ - 1 && lang === HER_LANGUAGE ? `And ${lang}. This one you know.`
@@ -353,7 +371,7 @@ function storyBegins(rose) {
         : [`That’s ${love} in ${lang}.`, `${lang}. Also ${love}.`, `${lang}. You may be noticing a theme.`, `${lang}. Still ${love}.`][taps] || `${love}, in ${lang}.`;
       taps++; idle = 0; open = .001; show('card');
       const b = w.getBoundingClientRect();
-      return { x: b.left + b.width / 2, y: b.top + b.height / 2, size };
+      return { x: (b.left + b.width / 2 - lens.left) * lens.k, y: (b.top + b.height / 2 - lens.top) * lens.k, size };
     },
     tick(dt, played, bloom) {
       if (phase === 'bloom') {
@@ -378,7 +396,7 @@ function storyBegins(rose) {
 // The cursor, or a dragging finger, gently pushes the letters aside.
 const push = { x: -1e4, y: -1e4, force: 0, want: 0, tick(dt) { this.force += (this.want - this.force) * (1 - Math.exp(-dt * 9)); } };
 if (!still) {
-  const put = e => { if (!e.isPrimary) return; push.x = e.clientX; push.y = e.clientY; push.want = 1; };
+  const put = e => { if (!e.isPrimary) return; push.x = lens.x(e); push.y = lens.y(e); push.want = 1; };
   addEventListener('pointermove', put);
   for (const k of ['pointerup', 'pointercancel']) addEventListener(k, e => { if (e.pointerType !== 'mouse') push.want = 0; });
   document.documentElement.addEventListener('pointerleave', () => push.want = 0);
@@ -397,7 +415,7 @@ function film(from) {
   const small = !!v.canPlayType('video/mp4; codecs="av01.0.12M.08"');     // the same film at about half the size, where it is understood
   const roll = () => { if (begun && !still && v.paused) { const p = v.play(); if (p) p.catch(() => {}); } };
   const fit = () => {
-    const now = innerWidth / innerHeight >= .82 ? 'wide' : 'tall';
+    const now = lens.w / lens.h >= .82 ? 'wide' : 'tall';
     if (now === shape) return;
     const at = shape ? v.currentTime : still ? LAST - .5 : Math.min(play, LOOP);
     shape = now; pic.src = `film/${now}.jpg`; v.src = `film/${now}${small ? '.av1' : ''}.mp4`;
@@ -417,12 +435,12 @@ function film(from) {
   };
   const resize = () => {
     fit();
-    k = Math.min(devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.2e6 / innerWidth / innerHeight)));
-    W = page.width = Math.round(innerWidth * k); H = page.height = Math.round(innerHeight * k); reach = 84 * k; bent = -1;
+    k = Math.min(devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.2e6 / lens.w / lens.h)));
+    W = page.width = Math.round(lens.w * k); H = page.height = Math.round(lens.h * k); reach = 84 * k; bent = -1;
     // Whole phrases drift by while it is dark. Single letters stay around the rose.
     const pick = () => PHRASES[Math.floor(Math.random() * PHRASES.length)][1], cut = window.Intl && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
     const one = p => { const g = cut ? [...cut.segment(p)].map(s => s.segment).filter(s => /\p{L}/u.test(s)) : ['♥']; return g[Math.floor(Math.random() * g.length)]; };
-    const many = Math.min(80, Math.round(innerWidth * innerHeight / 9000)), size = Math.max(15, Math.min(22, Math.min(innerWidth, innerHeight) / 34));
+    const many = Math.min(80, Math.round(lens.w * lens.h / 9000)), size = Math.max(15, Math.min(22, Math.min(lens.w, lens.h) / 34));
     floats = Array.from({ length: many + 70 }, (_, i) => {
       const z = Math.random(), whole = i < many;
       return { whole, z, x: Math.random(), y: Math.random(), pic: sprite(whole ? pick() : one(pick()), size * (.7 + .5 * z) * k, (Math.random() - .5) * .5) };
@@ -478,7 +496,7 @@ function film(from) {
     }
     nudge();
     const p = clock / 1.25 % 1, heart = still ? 0 : Math.max(0, Math.min(1, (t - .9) * 10)) * (Math.exp(-((p - .12) ** 2) / .004) + .6 * Math.exp(-((p - .36) ** 2) / .006));
-    glow.style.transform = `translate(${innerWidth / 2}px,${cy / k}px) scale(${.5 + .5 * t + .04 * heart})`;
+    glow.style.transform = `translate(${lens.w / 2}px,${cy / k}px) scale(${.5 + .5 * t + .04 * heart})`;
     glow.style.opacity = Math.min(1, Math.max(0, (t - .1) * 1.6) * (.72 + .28 * heart)) * (1 - .3 * hush);
   }
 
@@ -502,11 +520,11 @@ function film(from) {
     ], { duration: 1100, easing: 'cubic-bezier(.3,.1,.2,1)' });
   };
   let down = [0, 0];                    // a drag pushes letters, only a tap reads a petal
-  document.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
-  document.addEventListener('click', e => { if (!e.target.closest('button') && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 12) touch(e.clientX, e.clientY); });
+  document.addEventListener('pointerdown', e => down = [lens.x(e), lens.y(e)]);
+  document.addEventListener('click', e => { if (!e.target.closest('button') && Math.hypot(lens.x(e) - down[0], lens.y(e) - down[1]) < 12) touch(lens.x(e), lens.y(e)); });
   addEventListener('keydown', e => {
     if (e.key === 'r' || e.key === 'R') goHome();
-    if (e.key === 'Enter' && !document.activeElement.closest('button')) touch(innerWidth / 2, innerHeight * .35);
+    if (e.key === 'Enter' && !document.activeElement.closest('button')) touch(lens.w / 2, lens.h * .35);
   });
   addEventListener('resize', resize); resize();
   if (!from) { if (still) story.begin(); else story.waiting(); }
@@ -872,11 +890,11 @@ function start() {
 
   let W, H, dpr, wordPx, share;
   function resize() {
-    dpr = Math.min(devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.2e6 / innerWidth / innerHeight)));   // big screens: spare the graphics chip
-    W = canvas.width = Math.round(innerWidth * dpr);
-    H = canvas.height = Math.round(innerHeight * dpr);
-    wordPx = Math.max(15, Math.min(22, Math.min(innerWidth, innerHeight) / 34)) * dpr;   // while floating
-    share = Math.min(.6, innerWidth * innerHeight / 7000 / phraseCount);                 // so small screens don't clog
+    dpr = Math.min(devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.2e6 / lens.w / lens.h)));   // big screens: spare the graphics chip
+    W = canvas.width = Math.round(lens.w * dpr);
+    H = canvas.height = Math.round(lens.h * dpr);
+    wordPx = Math.max(15, Math.min(22, Math.min(lens.w, lens.h) / 34)) * dpr;   // while floating
+    share = Math.min(.6, lens.w * lens.h / 7000 / phraseCount);                 // so small screens don't clog
   }
   addEventListener('resize', resize); resize();
 
@@ -885,11 +903,11 @@ function start() {
   let hot = null, lift = 0, hush = 0, drift = 0, happy = 0, sweep = -9;
   const touches = new Map(); let pinch = 0;
   const setZoom = z => zoom = Math.max(.45, Math.min(1.5, z));
-  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); touches.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; down = touches.size === 1 ? [e.clientX, e.clientY, e.timeStamp] : null; });
+  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); touches.set(e.pointerId, [lens.x(e), lens.y(e)]); pinch = 0; down = touches.size === 1 ? [lens.x(e), lens.y(e), e.timeStamp] : null; });
   canvas.addEventListener('pointermove', e => {
     const last = touches.get(e.pointerId); if (!last) return;
-    const dx = e.clientX - last[0], dy = e.clientY - last[1];
-    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    const dx = lens.x(e) - last[0], dy = lens.y(e) - last[1];
+    touches.set(e.pointerId, [lens.x(e), lens.y(e)]);
     if (touches.size === 1) { vaz = -dx * .006; vel = dy * .005; az += vaz; el += vel; }
     else {
       const [a, b] = [...touches.values()], gap = Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -898,7 +916,7 @@ function start() {
   });
   const release = e => { touches.delete(e.pointerId); pinch = 0; };
   canvas.addEventListener('pointerup', e => {
-    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 12 && e.timeStamp - down[2] < 500) { tap = [e.clientX, e.clientY]; music.start(); }
+    if (down && Math.hypot(lens.x(e) - down[0], lens.y(e) - down[1]) < 12 && e.timeStamp - down[2] < 500) { tap = [lens.x(e), lens.y(e)]; music.start(); }
     release(e);
   });
   canvas.addEventListener('click', () => { if (begun || tap) music.start(); });   // some phones only allow sound from a click
@@ -937,7 +955,7 @@ function start() {
     gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     drawWords();
     const r = Math.round(20 * dpr), n = r * 2 + 1, px = new Uint8Array(n * n * 4);     // forgiving: 40px around the finger
-    const cx = Math.round(x * dpr / 2), cy = Math.round((innerHeight - y) * dpr / 2);
+    const cx = Math.round(x * dpr / 2), cy = Math.round((lens.h - y) * dpr / 2);
     gl.readPixels(cx - r, cy - r, n, n, gl.RGBA, gl.UNSIGNED_BYTE, px);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     let best = null, near = 1e9;
@@ -1010,7 +1028,7 @@ function start() {
     const light = (1 - .3 * hush * (hot ? 1 : .35)) * (1 + .13 * heart) + .25 * happy;
     const cam = camera(t), grown = Math.max(0, Math.min(1, (t - .08) / .34)), top = .6 + 1.15 * grown * grown * (3 - 2 * grown);
     const cw = cam.m[7] * top + cam.m[15], gx = (cam.m[13] + cam.m[5] * top) / cw, gz = cam.m[12] / cw;
-    glow.style.transform = `translate(${(gz * .5 + .5) * innerWidth}px,${(.5 - gx * .5) * innerHeight}px) scale(${.5 + .5 * t + .04 * heart})`;
+    glow.style.transform = `translate(${(gz * .5 + .5) * lens.w}px,${(.5 - gx * .5) * lens.h}px) scale(${.5 + .5 * t + .04 * heart})`;
     glow.style.opacity = Math.min(1, Math.max(0, (t - .1) * 1.6) * (.72 + .28 * heart) + happy * .5) * (1 - .3 * hush);
 
     const draw = (prog, flip, range) => {
