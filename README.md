@@ -19,13 +19,13 @@ Open http://localhost:8000. Add `?t=12` to freeze the bloom at second 12, which 
 | Control | What it does |
 |---|---|
 | Tap or click a petal | Read that word |
-| Move the cursor, or drag a finger | Melt the rose into small flowing letters |
+| Move the cursor, or drag a finger | Push the letters gently aside |
 | Drag | Turn the rose (3D only) |
 | Pinch or scroll | Zoom |
 | Enter | Read a random petal, once the page itself has focus |
 | R | Replay from the start |
 
-It respects the system's reduced motion setting. Where the browser refuses to draw 3D, or gives up halfway, a film of the same rose plays instead, with the same story.
+It respects the system's reduced motion setting. Where the browser refuses to draw 3D, or gives up halfway, the same rose is typed in small ASCII letters instead, with the same story.
 
 ## Make it yours
 
@@ -62,7 +62,7 @@ If you host your own copy, change the `og:image` address in `index.html` too.
 2. Each phrase becomes a ribbon. A shader flies it in and bends it along a petal, leaf or the stem.
 3. On a tap, the ribbons are drawn once off screen, each in its own flat colour. The colour under the finger says which word was touched.
 
-4. Moving the cursor pushes a small fluid simulation. Where it is wet, the rose is redrawn as small letters that ride the flow, then settle back.
+4. Without WebGL, a tiny film of the bare rose is read, never shown. It says which small letter gets which colour, and the letters are drawn at the screen's full sharpness.
 
 ## Files
 
@@ -71,7 +71,7 @@ If you host your own copy, change the `og:image` address in `index.html` too.
 | `index.html` | The whole site |
 | `fonts/` | Noto and Cormorant Garamond, cut down to the characters used |
 | `tools/build-fonts.py` | Rebuilds `fonts/` |
-| `film/` | The rose as a film, for browsers without 3D |
+| `film/` | The rose's colours over time, for browsers without 3D |
 | `tools/record-film.js` | Records `film/` again. Do this after changing how the rose looks, `INTRO` or `DURATION` |
 | `music/` | The background song, `song.mp3` |
 | `manifest.json`, `icon.png` | Home screen app |

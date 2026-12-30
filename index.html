@@ -22,10 +22,8 @@
   body{touch-action:none;user-select:none;-webkit-user-select:none}
   canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
   canvas:active{cursor:grabbing}
-  #film{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;transition:transform 2.4s cubic-bezier(.4,0,.2,1)}
-  .quiet #film{transform:translateY(-9%)}
-  #melt{pointer-events:none}
-  @media (orientation:landscape){#film{transform-origin:50% 0;-webkit-mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent);mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent)}.quiet #film{transform:scale(.82)}}
+  #film{position:fixed;left:0;top:0;width:8px;height:8px;pointer-events:none}   /* only read, never seen: #page covers it */
+  #page{pointer-events:none}
   body{color:#f8e6e3;font-family:Voice,Georgia,serif;-webkit-font-smoothing:antialiased}
   #glow{position:fixed;left:0;top:0;width:150vmin;height:150vmin;margin:-75vmin 0 0 -75vmin;pointer-events:none;opacity:0;
     background:radial-gradient(closest-side,rgba(226,30,62,.34),rgba(198,22,52,.2) 24%,rgba(170,14,44,.09) 48%,rgba(150,12,40,.03) 72%,transparent)}
@@ -68,7 +66,7 @@
 <body>
 <canvas id="c" tabindex="0" aria-label="A rose made of words. Every word says I love you, each in a different language. Press Enter to read a petal."></canvas>
 <video id="film" muted playsinline preload="auto" disablepictureinpicture tabindex="-1" aria-hidden="true" hidden></video>
-<canvas id="melt" aria-hidden="true" hidden></canvas>
+<canvas id="page" aria-hidden="true" hidden></canvas>
 <div id="glow"></div><div id="scrim"></div>
 <p id="line" class="say" aria-live="polite"></p>
 <p id="hint" class="say">Tap to begin</p>
@@ -377,111 +375,120 @@ function storyBegins(rose) {
   };
 }
 
-// Move the cursor, or drag a finger, and the rose melts into small letters that flow like liquid, then settle back.
-// This is a small fluid on a coarse grid: it carries itself along, swirls instead of piling up, and calms down.
-const stir = (() => {
-  const G = 22, CW = 7, CH = 11, REACH = 78;                // pixels: fluid grid, letter grid, size of the brush
-  const GLYPHS = '.:iloveyuILOVEYU', SAY = [...'i.love.you.'].map(c => GLYPHS.indexOf(c));
-  let w, h, u, v, dx, dy, ink, p, spare, letters = new Float32Array(6 * 4096), count = 0, on = false, last = null, hits = [];
-  const size = () => {
-    w = Math.ceil(innerWidth / G) + 2; h = Math.ceil(innerHeight / G) + 2;
-    [u, v, dx, dy, ink, p, spare] = Array.from({ length: 7 }, () => new Float32Array(w * h));
-    on = false; count = 0; hits = [];
-  };
-  const at = (f, x, y) => {
-    x = Math.max(0, Math.min(w - 1.001, x)); y = Math.max(0, Math.min(h - 1.001, y));
-    const i = x | 0, j = y | 0, a = x - i, b = y - j, k = j * w + i;
-    return (f[k] * (1 - a) + f[k + 1] * a) * (1 - b) + (f[k + w] * (1 - a) + f[k + w + 1] * a) * b;
-  };
-  const carry = (f, dt, keep) => {
-    for (let j = 0, k = 0; j < h; j++) for (let i = 0; i < w; i++, k++) spare[k] = at(f, i - u[k] * dt / G, j - v[k] * dt / G) * keep;
-    f.set(spare);
-  };
-  size(); addEventListener('resize', size);
-  if (!still) {
-    addEventListener('pointerdown', () => last = null);
-    addEventListener('pointermove', e => {
-      if (!e.isPrimary) return;
-      const now = [e.clientX, e.clientY, e.timeStamp];
-      if (last && now[2] - last[2] < 300) hits.push([...last, ...now]);
-      last = now;
-    });
-  }
-  function step(dt) {
-    if (!on && !hits.length) return false;
-    for (let n = Math.min(4, Math.ceil(dt / .035)), i = 0; i < n; i++) flow(Math.min(.035, dt / n));   // slow frames take several small steps
-    return place();
-  }
-  function flow(dt) {
-    for (const [x0, y0, t0, x1, y1, t1] of hits.splice(0)) {
-      const ms = Math.max(8, t1 - t0), far = Math.hypot(x1 - x0, y1 - y0), speed = far / ms * 1000, cap = Math.min(1, 1500 / (speed + 1));
-      const vx = (x1 - x0) / ms * 1000 * cap, vy = (y1 - y0) / ms * 1000 * cap, force = Math.min(1, speed / 380);
-      const [a, b] = [Math.min(x0, x1), Math.max(x0, x1)], [c, d] = [Math.min(y0, y1), Math.max(y0, y1)], R = REACH * 1.6;
-      for (let j = Math.max(0, Math.floor((c - R) / G)); j < Math.min(h, (d + R) / G); j++) for (let i = Math.max(0, Math.floor((a - R) / G)); i < Math.min(w, (b + R) / G); i++) {
-        const q = far ? Math.max(0, Math.min(1, ((i * G - x0) * (x1 - x0) + (j * G - y0) * (y1 - y0)) / far / far)) : 0;
-        const near = Math.hypot(i * G - x0 - (x1 - x0) * q, j * G - y0 - (y1 - y0) * q) / REACH, k = j * w + i, g = Math.exp(-near * near * 1.6);
-        u[k] += (vx - u[k]) * g * .5; v[k] += (vy - v[k]) * g * .5;
-        ink[k] = Math.min(1, Math.max(ink[k], g * force * 1.5));
-      }
-    }
-    // Take out the squeeze and keep the swirl. That is what makes it look like water and not like wind.
-    p.fill(0);
-    for (let n = 0; n < 12; n++) for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) {
-      const k = j * w + i;
-      p[k] = (p[k - 1] + p[k + 1] + p[k - w] + p[k + w] - (u[k + 1] - u[k - 1] + v[k + w] - v[k - w]) / 2) / 4;
-    }
-    for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) { const k = j * w + i; u[k] -= (p[k + 1] - p[k - 1]) / 2; v[k] -= (p[k + w] - p[k - w]) / 2; }
-    const calm = Math.exp(-dt * 1.5), home = Math.exp(-dt * 1.5);
-    carry(dx, dt, home); carry(dy, dt, home); carry(ink, dt, Math.exp(-dt * .65));
-    const u0 = u.slice(), v0 = v.slice();
-    for (let j = 0, k = 0; j < h; j++) for (let i = 0; i < w; i++, k++) {
-      const x = i - u0[k] * dt / G, y = j - v0[k] * dt / G;
-      u[k] = at(u0, x, y) * calm; v[k] = at(v0, x, y) * calm;
-      dx[k] += u[k] * dt; dy[k] += v[k] * dt;
-      const m = Math.hypot(dx[k], dy[k]); if (m > 95) { dx[k] *= 95 / m; dy[k] *= 95 / m; }
-    }
-  }
-  function place() {
-    // Every letter in the wet part: where it belongs, where the flow has taken it, how visible, which one.
-    let most = 0; count = 0;
-    for (const a of ink) if (a > most) most = a;
-    on = most > .03;
-    if (on) for (let row = 0, y = CH / 2; y < innerHeight; row++, y += CH) for (let col = 0, x = CW / 2; x < innerWidth; col++, x += CW) {
-      const a = at(ink, x / G, y / G); if (a < .03) continue;
-      if (count * 6 + 6 > letters.length) { const more = new Float32Array(letters.length * 2); more.set(letters); letters = more; }
-      letters.set([x, y, x + at(dx, x / G, y / G), y + at(dy, x / G, y / G), melt(a), SAY[(col + row * 4) % SAY.length]], count++ * 6);
-    }
-    return true;
-  }
-  const melt = a => { a = Math.max(0, Math.min(1, (a - .04) / .5)); return a * a * (3 - 2 * a); };
-  return {
-    G, CW, CH, GLYPHS, step, get on() { return on; }, get count() { return count; }, get letters() { return letters; }, get w() { return w; }, get h() { return h; },
-    // How far the picture has melted at each grid point, 0 to 255.
-    wet() { const o = new Uint8Array(w * h); for (let k = 0; k < o.length; k++) o[k] = melt(ink[k]) * 255; return o; }
-  };
-})();
+// The cursor, or a dragging finger, gently pushes the letters aside.
+const push = { x: -1e4, y: -1e4, force: 0, want: 0, tick(dt) { this.force += (this.want - this.force) * (1 - Math.exp(-dt * 9)); } };
+if (!still) {
+  const put = e => { if (!e.isPrimary) return; push.x = e.clientX; push.y = e.clientY; push.want = 1; };
+  addEventListener('pointermove', put);
+  for (const k of ['pointerup', 'pointercancel']) addEventListener(k, e => { if (e.pointerType !== 'mouse') push.want = 0; });
+  document.documentElement.addEventListener('pointerleave', () => push.want = 0);
+}
 
-// Some browsers refuse to draw 3D, or give up halfway. They get a film of the same rose, with the same story.
-// tools/record-film.js makes it. `from` is where the 3D stopped, if it did.
+// Some browsers refuse to draw 3D, or give up halfway. They get the same story with the rose typed in small letters,
+// drawn at the full sharpness of the screen. A tiny film of the bare rose, one that is never shown, says which letter
+// gets which colour. tools/record-film.js makes it. `from` is where the 3D stopped, if it did.
 function film(from) {
   const LAST = 41, LOOP = 31;           // seconds: the end of the film, and where its last part repeats from
-  const v = document.getElementById('film'), pen = document.createElement('canvas').getContext('2d');
-  canvas.hidden = document.getElementById('glow').hidden = true; v.hidden = false;
-  let play = from ? from.play : 0, stuck = 0, seen = -1, prev = performance.now(), shape;
+  const v = document.getElementById('film'), page = document.getElementById('page'), glow = document.getElementById('glow');
+  const ctx = page.getContext('2d', { alpha: false, willReadFrequently: true }), pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const tiny = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), pic = new Image();
+  canvas.hidden = true; v.hidden = page.hidden = false; glow.style.transition = 'none';
+  let play = from ? from.play : 0, stuck = 0, seen = -1, prev = performance.now(), shape, clock = 0, hush = 0, sweep = -9;
   const roll = () => { if (begun && !still && v.paused) { const p = v.play(); if (p) p.catch(() => {}); } };
   const fit = () => {
     const now = innerWidth > innerHeight ? 'wide' : 'tall';
     if (now === shape) return;
     const at = shape ? v.currentTime : still ? LAST - .5 : Math.min(play, LOOP);
-    shape = now; v.poster = still ? `film/${now}.jpg` : ''; v.src = `film/${now}.mp4`;
+    shape = now; pic.src = `film/${now}.jpg`; v.src = `film/${now}.mp4`;
     v.addEventListener('loadedmetadata', () => { if (at) v.currentTime = at; roll(); }, { once: true });
   };
-  // No film either? Then a still picture of the open rose.
-  v.onerror = () => { v.style.background = `url(film/${shape}.jpg) center/cover`; };
   v.onended = () => { v.currentTime = LOOP; roll(); };
-  const story = from ? from.story : storyBegins({ drop() {}, joy() { done = true; music.fade(0, 6); } });
+
+  // ---- the page of letters
+  const SAY = 'i.love.you.', CODES = '.:iloveyuILOVEYU', TAU = Math.PI * 2;
+  let k, W, H, cw, ch, cols, rows, img, buf, buf32, glyphs, rnd, floats = [];
+  // A drawn letter becomes a list of its lit pixels, which is quick to stamp thousands of times.
+  const stamp = (text, font, tilt = 0) => {
+    pen.font = font; const m = pen.measureText(text), c = pen.canvas, size = parseFloat(font.match(/([\d.]+)px/)[1]);
+    const lw = m.width + 4, lh = size * 1.7, w = Math.ceil(Math.abs(lw * Math.cos(tilt)) + Math.abs(lh * Math.sin(tilt))) + 2, h = Math.ceil(Math.abs(lw * Math.sin(tilt)) + Math.abs(lh * Math.cos(tilt))) + 2;
+    c.width = w; c.height = h; pen.font = font; pen.fillStyle = '#fff'; pen.textAlign = 'center'; pen.textBaseline = 'middle';
+    pen.translate(w / 2, h / 2); pen.rotate(tilt); pen.fillText(text, 0, 0);
+    const px = pen.getImageData(0, 0, w, h).data, dots = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = px[(y * w + x) * 4 + 3]; if (a > 8) dots.push(x - (w >> 1), y - (h >> 1), a / 255); }
+    return Float32Array.from(dots);
+  };
+  const ink = (dots, x, y, r, g, b) => {
+    x = Math.round(x); y = Math.round(y);
+    for (let i = 0; i < dots.length; i += 3) {
+      const X = x + dots[i], Y = y + dots[i + 1]; if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+      const o = (Y * W + X) * 4, a = dots[i + 2]; buf[o] += r * a; buf[o + 1] += g * a; buf[o + 2] += b * a;
+    }
+  };
+  const resize = () => {
+    fit();
+    k = Math.min(devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.2e6 / innerWidth / innerHeight)));
+    W = page.width = Math.round(innerWidth * k); H = page.height = Math.round(innerHeight * k);
+    img = ctx.createImageData(W, H); buf = img.data; buf32 = new Uint32Array(buf.buffer);
+    ch = Math.round(Math.max(6.2, Math.min(9, Math.min(innerWidth, innerHeight) / 110)) * k); cw = Math.round(ch * .62);
+    cols = Math.ceil(W / cw); rows = Math.ceil(H / ch); tiny.canvas.width = cols; tiny.canvas.height = rows;
+    glyphs = [...CODES].map(c => stamp(c, `600 ${ch * 1.02}px ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace`));
+    rnd = Float32Array.from({ length: cols * rows * 3 }, Math.random);
+    // Whole phrases drift by while it is dark. Single letters stay around the rose.
+    const pick = () => PHRASES[Math.floor(Math.random() * PHRASES.length)][1], cut = window.Intl && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+    const one = p => { const g = cut ? [...cut.segment(p)].map(s => s.segment).filter(s => /\p{L}/u.test(s)) : ['♥']; return g[Math.floor(Math.random() * g.length)]; };
+    const many = Math.min(64, Math.round(innerWidth * innerHeight / 13000));
+    floats = Array.from({ length: many + 60 }, (_, i) => {
+      const z = Math.random(), whole = i < many;
+      return { whole, z, x: Math.random(), y: Math.random(), dots: stamp(whole ? pick() : one(pick()), `600 ${(whole ? 12 + 8 * z : 11 + 7 * z) * k}px Love, "Noto Serif", Georgia, serif`, (Math.random() - .5) * .5) };
+    });
+  };
+  function type(t, dt) {
+    clock += dt; push.tick(dt);
+    const quiet = document.body.classList.contains('quiet') ? 1 : 0; hush = still ? quiet : hush + (quiet - hush) * (1 - Math.exp(-dt * 2.2));
+    if (sweep > -9) sweep += dt * 1.1;
+    buf32.fill(0xff060407);
+    // Where the film would sit if it were shown: filling the screen, and stepping back when there is something to read.
+    const from = v.readyState > 1 && !v.error ? v : pic.complete && pic.naturalWidth && (v.error || still || stuck > 3) ? pic : null, wide = shape === 'wide';
+    const fw = wide ? 16 : 390, fh = wide ? 9 : 844, z = Math.max(W / fw, H / fh) * (wide ? 1 - .18 * hush : 1), w = fw * z, h = fh * z;
+    const left = (W - w) / 2, topAt = wide ? (H - fh * Math.max(W / fw, H / fh)) / 2 * (1 - hush) : (H - h) / 2 - .09 * H * hush;
+    const px = push.x * k, py = push.y * k, reach = ch * 7, hard = ch * 1.6 * push.force, big = Math.max(W, H) * .55;
+    const show = Math.max(0, Math.min(1, clock)), gone = still ? 1 : Math.max(0, Math.min(1, t * 6.5 - .3));
+    for (const f of floats) {
+      const up = ((f.y - clock * .012 * (.4 + f.z)) % 1 + 1) % 1, a = Math.sin(up * Math.PI) * (.3 + .6 * f.z) * show * (f.whole ? 1 - gone : 1); if (a < .02) continue;
+      let x = (f.x + Math.sin(clock * .25 + f.z * 40) * .02) * W, y = (up * 1.1 - .05) * H;
+      const dx = x - px, dy = y - py, d = Math.hypot(dx, dy) + .001, g = Math.exp(-d * d / reach / reach) * hard; x += dx / d * g; y += dy / d * g;
+      ink(f.dots, x, y, 235 * a, 56 * a, 84 * a);
+    }
+    if (from && (t > 0 || still)) {
+      tiny.fillStyle = '#000'; tiny.fillRect(0, 0, cols, rows); tiny.imageSmoothingQuality = 'medium';
+      tiny.drawImage(from, left / cw, topAt / ch, w / cw, h / ch);
+      const c = tiny.getImageData(0, 0, cols, rows).data, cy = topAt + h * (wide ? .25 : .36);
+      for (let row = 0, i = 0; row < rows; row++) for (let col = 0; col < cols; col++, i++) {
+        const o = i * 4, lum = Math.max(c[o], c[o + 1], c[o + 2]) / 255; if (lum < .07) continue;
+        let land = still ? 1 : Math.max(0, Math.min(1, (t * 6.5 - rnd[i * 3 + 2] * .75) / .6)); land *= land * (3 - 2 * land); if (land < .01) continue;
+        let code = CODES.indexOf(SAY[(col + row * 4) % SAY.length]);
+        if (lum < .16) code = 0; else if (lum < .24) code = 1; else if (lum > .66 && code > 1) code += 7;     // capitals catch the light
+        const away = (1 - land) ** 2 * (.2 + rnd[i * 3 + 1]) * big, dir = rnd[i * 3] * TAU;
+        let x = (col + .5) * cw + Math.cos(dir) * away, y = (row + .5) * ch + Math.sin(dir) * .7 * away;
+        const dx = x - px, dy = y - py, d2 = dx * dx + dy * dy;
+        if (d2 < reach * reach * 6) { const d = Math.sqrt(d2) + .001, g = Math.exp(-d2 / reach / reach) * hard; x += dx / d * g; y += dy / d * g; }
+        const lit = 340 * land * (.93 + .07 * Math.sin(clock * 1.6 + rnd[i * 3 + 2] * 30)) * (1 - .15 * hush);
+        // Dark folds go darker and edges stay bright, so each petal stands apart.
+        const deep = Math.pow(lum, .45) * lit;
+        let r = Math.pow(c[o] / 255, .85) * deep, g = Math.pow(c[o + 1] / 255, .85) * deep, b = Math.pow(c[o + 2] / 255, .85) * deep;
+        if (sweep > -9) { const q = (Math.hypot(x - W / 2, y - cy) / Math.max(W, H) * 3 - sweep) * 5, s = Math.exp(-q * q) * 150; r += s; g += s * .62; b += s * .42; }
+        ink(glyphs[code], x, y, r, g, b);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const p = clock / 1.25 % 1, heart = still ? 0 : Math.max(0, Math.min(1, (t - .9) * 10)) * (Math.exp(-((p - .12) ** 2) / .004) + .6 * Math.exp(-((p - .36) ** 2) / .006));
+    glow.style.transform = `translate(${innerWidth / 2}px,${(topAt + h * (wide ? .25 : .36)) / k}px) scale(${.5 + .5 * t + .04 * heart})`;
+    glow.style.opacity = Math.min(1, Math.max(0, (t - .1) * 1.6) * (.6 + .3 * heart)) * (1 - .3 * hush);
+  }
+
+  const story = from ? from.story : storyBegins({ drop() {}, joy() { done = true; music.fade(0, 6); sweep = -.2; } });
   goHome = () => {
-    done = false; told.clear(); story.reset(); music.stop(); begun = still; play = 0; stuck = 0; seen = -1;
+    done = false; told.clear(); story.reset(); music.stop(); begun = still; play = 0; stuck = 0; seen = -1; sweep = -9;
     if (!still) { v.pause(); v.currentTime = 0; story.waiting(); }
   };
   const touch = (x, y) => {
@@ -498,45 +505,14 @@ function film(from) {
       { transform: `translate(${x - spot.x}px,${y - spot.y}px) scale(.3)`, opacity: 0 }, { opacity: 1, offset: .35 }, { transform: 'none', opacity: 1 }
     ], { duration: 1100, easing: 'cubic-bezier(.3,.1,.2,1)' });
   };
-  let down = [0, 0];                    // a drag stirs the rose, only a tap reads a petal
+  let down = [0, 0];                    // a drag pushes letters, only a tap reads a petal
   document.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
   document.addEventListener('click', e => { if (!e.target.closest('button') && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 12) touch(e.clientX, e.clientY); });
   addEventListener('keydown', e => {
     if (e.key === 'r' || e.key === 'R') goHome();
     if (e.key === 'Enter' && !document.activeElement.closest('button')) touch(innerWidth / 2, innerHeight * .35);
   });
-  // The melting letters, drawn over the film in the film's own colours.
-  const over = document.getElementById('melt'), ctx = over.getContext('2d'), wetPic = document.createElement('canvas').getContext('2d');
-  const tiny = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-  over.hidden = false; let drawn = false;
-  const melt = dt => {
-    const busy = stir.step(dt), k = Math.min(devicePixelRatio || 1, 1.5), { w, h, G, CW, CH } = stir;
-    if (over.width !== Math.round(innerWidth * k) || over.height !== Math.round(innerHeight * k)) { over.width = Math.round(innerWidth * k); over.height = Math.round(innerHeight * k); }
-    if (!busy || !stir.on || v.readyState < 2) { if (drawn) ctx.clearRect(0, 0, over.width, over.height); drawn = false; return; }
-    ctx.setTransform(k, 0, 0, k, 0, 0); ctx.clearRect(0, 0, innerWidth, innerHeight); drawn = true;
-    const wet = stir.wet(), pic = wetPic.createImageData(w, h);
-    for (let i = 0; i < wet.length; i++) pic.data.set([7, 4, 6, wet[i]], i * 4);
-    wetPic.canvas.width = w; wetPic.canvas.height = h; wetPic.putImageData(pic, 0, 0);
-    ctx.imageSmoothingQuality = 'high'; ctx.drawImage(wetPic.canvas, -G / 2, -G / 2, w * G, h * G);
-    // A tiny copy of the film, one pixel per letter, laid out exactly as it sits on the screen.
-    const cols = Math.ceil(innerWidth / CW), rows = Math.ceil(innerHeight / CH), c = tiny.canvas;
-    if (c.width !== cols || c.height !== rows) { c.width = cols; c.height = rows; }
-    
-    const b = v.getBoundingClientRect(), z = Math.max(b.width / v.videoWidth, b.height / v.videoHeight), fw = v.videoWidth * z, fh = v.videoHeight * z;
-    tiny.fillStyle = '#070406'; tiny.fillRect(0, 0, cols, rows);
-    tiny.drawImage(v, (b.left + (b.width - fw) / 2) / CW, (b.top + (b.height - fh) / 2) / CH, fw / CW, fh / CH);
-    const px = tiny.getImageData(0, 0, cols, rows).data, L = stir.letters;
-    ctx.font = `600 ${CH - 1}px ui-monospace, Menlo, Consolas, monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (let i = 0; i < stir.count * 6; i += 6) {
-      const at = ((L[i + 1] / CH | 0) * cols + (L[i] / CW | 0)) * 4, rgb = [px[at], px[at + 1], px[at + 2]], light = Math.max(...rgb) / 255;
-      if (light < .07) continue;
-      const code = light < .13 ? 0 : light < .2 ? 1 : light > .5 && L[i + 5] > 1 ? L[i + 5] + 7 : L[i + 5];
-      const [R, g, B] = rgb.map(x => Math.min(255, Math.pow(x / 255, .7) * 330) & 248);
-      ctx.globalAlpha = L[i + 4]; ctx.fillStyle = `rgb(${R},${g},${B})`; ctx.fillText(stir.GLYPHS[code], L[i + 2], L[i + 3]);
-    }
-    ctx.globalAlpha = 1;
-  };
-  addEventListener('resize', fit); fit();
+  addEventListener('resize', resize); resize();
   if (!from) { if (still) story.begin(); else story.waiting(); }
   const loop = now => {
     const real = Math.min(1, (now - prev) / 1000); prev = now;
@@ -545,8 +521,8 @@ function film(from) {
       if (v.currentTime !== seen) { seen = v.currentTime; stuck = 0; } else { stuck += real; roll(); }
       play = still || play > INTRO + DURATION ? play + real : stuck > 3 || v.error ? play + real : Math.max(play, v.currentTime);
     }
-    story.tick(real, play, still ? 1 : Math.max(0, Math.min(1, (play - INTRO) / DURATION)));
-    melt(real);
+    const t = still ? 1 : Math.max(0, Math.min(1, (play - INTRO) / DURATION));
+    story.tick(real, play, t); type(t, Math.min(real, .1));
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -569,6 +545,9 @@ function start() {
   uniform vec3 uEye;
   uniform float uT, uClock, uFlip;
   varying vec3 vN, vP; varying vec2 vUV; varying float vKind, vLayer, vFade;
+  uniform vec2 uScreen; uniform vec4 uPush;   // where the cursor is, how far it reaches, how hard it pushes
+  // Everything near the cursor makes room for it, petals and words together.
+  vec2 nudge(vec2 px){ vec2 d = (px - uPush.xy) / uPush.z; return px + d * exp(-dot(d, d)) * uPush.w; }
 
   float ease(float a, float b, float x){ return smoothstep(a, b, x); }
   float stemTop(){ return mix(.35, 1.5, ease(.08, .42, uT)); }
@@ -634,13 +613,15 @@ function start() {
     vFade = uFlip < 0. ? .5 * exp(-p.y * .42) : 1.;
   }`;
   const FLOWER_VS = SHAPE + `
-  void main(){ surface(); gl_Position = project(vP); }`;
+  void main(){
+    surface(); vec4 c = project(vP);
+    c.xy = (nudge((c.xy / c.w * .5 + .5) * uScreen) / uScreen * 2. - 1.) * c.w;
+    gl_Position = c;
+  }`;
   const LIGHT = `
   precision highp float;
   uniform vec3 uEye;
   varying vec3 vN, vP; varying vec2 vUV; varying float vKind, vLayer, vFade;
-  uniform sampler2D uInk; uniform vec4 uStir;
-  float melt(){ return uStir.x == 0. ? 0. : texture2D(uInk, gl_FragCoord.xy * uStir.xy + uStir.zw).r; }
   vec3 lit(){
     vec3 n = normalize(vN), v = normalize(uEye - vP);
     if (dot(n, v) < 0.) n = -n;
@@ -665,7 +646,7 @@ function start() {
   // The petals themselves stay nearly black. They give the words depth and hide what is behind them.
   const FLOWER_FS = LIGHT + `
   uniform float uT, uLight;
-  void main(){ vec3 dark = vec3(.027, .016, .024); gl_FragColor = vec4(mix(max(lit() * uLight * vec3(.4, .3, .3) * smoothstep(.12, .3, uT), dark), dark, melt()), 1.); }`;
+  void main(){ gl_FragColor = vec4(max(lit() * uLight * vec3(.4, .3, .3) * smoothstep(.12, .3, uT), vec3(.027, .016, .024)), 1.); }`;
 
   // Every phrase is a ribbon. It drifts flat on the screen, then lands and bends along its petal.
   const TEXT_VS = SHAPE + `
@@ -699,6 +680,7 @@ function start() {
     // They come in on a slow spiral, not a straight line.
     vec2 goal = (home * .5 + .5) * uRes; float spin = land * 1.9;
     px = goal + mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * (px - goal) * (1. - land);
+    px = nudge(px);
     bool hot = distance(aId, uHot) < .001;
     vHot = 0.;
     if (uLifted > .5) {                       // the touched word leaves its petal and comes to the reader
@@ -721,7 +703,7 @@ function start() {
     // Seen from behind, a word would read backwards. Turn it round so it never does.
     bool back = gl_FrontFacing ? uMirror > .5 : uMirror < .5;
     float x = back ? 1. - vTex.x : vTex.x;
-    float a = texture2D(uSheet, vec2(mix(vTex.z, vTex.w, x), vTex.y), -.7).a * min(vGlow, 1.) * (1. - melt());
+    float a = texture2D(uSheet, vec2(mix(vTex.z, vTex.w, x), vTex.y), -.7).a * min(vGlow, 1.);
     vec3 c = mix(vec3(1., .24, .36), pow(max(lit(), 0.), vec3(.6)) * 1.5 * uLight, vLand);
     float wave = (length(vP) - uSweep) * 3.;
     c += vec3(1., .62, .42) * exp(-wave * wave) * vLand * vFade;
@@ -734,25 +716,6 @@ function start() {
   precision highp float;
   varying vec2 vId; varying float vLand;
   void main(){ if (vLand < .6) discard; gl_FragColor = vec4(vId, 1., 1.); }`;
-
-  // The melted part: one small letter per point, in the colour of the rose where that letter belongs.
-  const MELT_VS = `
-  precision highp float;
-  attribute vec4 aAt; attribute vec2 aSay;
-  uniform sampler2D uScene; uniform vec2 uSize; uniform float uPoint;
-  varying vec4 vC; varying float vCode;
-  void main(){
-    vec3 c = texture2D(uScene, vec2(aAt.x / uSize.x, 1. - aAt.y / uSize.y)).rgb;
-    float light = max(c.r, max(c.g, c.b));
-    vCode = light < .13 ? 0. : light < .2 ? 1. : light > .5 && aSay.y > 1.5 ? aSay.y + 7. : aSay.y;
-    vC = vec4(min(pow(c, vec3(.7)) * 1.3, 1.), light < .07 ? 0. : aSay.x);
-    gl_Position = vec4(aAt.z / uSize.x * 2. - 1., 1. - aAt.w / uSize.y * 2., 0., 1.);
-    gl_PointSize = uPoint;
-  }`;
-  const MELT_FS = `
-  precision highp float;
-  uniform sampler2D uGlyphs; varying vec4 vC; varying float vCode;
-  void main(){ float a = texture2D(uGlyphs, vec2((floor(vCode + .5) + gl_PointCoord.x) / 16., gl_PointCoord.y)).a * vC.a; gl_FragColor = vec4(vC.rgb * a, a); }`;
 
   function program(vs, fs, attribs) {
     const p = gl.createProgram();
@@ -774,7 +737,6 @@ function start() {
   const flower = program(FLOWER_VS, FLOWER_FS, ['aUV', 'aShape', 'aKindDelay']);
   const TEXT_ATTRIBS = ['aUV', 'aShape', 'aKindDelay', 'aTex', 'aRand', 'aFlat', 'aId'];
   const text = program(TEXT_VS, TEXT_FS, TEXT_ATTRIBS), picker = program(TEXT_VS, PICK_FS, TEXT_ATTRIBS);
-  const melted = program(MELT_VS, MELT_FS, ['aAt', 'aSay']);
 
   // Geometry: flat patches. The shader bends them into petals, leaves and stem.
   const verts = [], index = [];
@@ -910,27 +872,11 @@ function start() {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
-  if (sharp) gl.texParameteri(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
-
-  // For the melting letters: a small alphabet, how wet each spot is, and a small copy of the scene to take colours from.
-  const texture = unit => {
-    const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
-    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
-    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
-    return t;
-  };
-  const GLYPH = 32, alphabet = document.createElement('canvas'), ab = (alphabet.width = GLYPH * 16, alphabet.height = GLYPH, alphabet.getContext('2d'));
-  ab.fillStyle = '#fff'; ab.font = `600 ${GLYPH * .86}px ui-monospace, Menlo, Consolas, monospace`; ab.textAlign = 'center'; ab.textBaseline = 'middle';
-  [...stir.GLYPHS].forEach((c, i) => ab.fillText(c, (i + .5) * GLYPH, GLYPH / 2));
-  texture(2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, alphabet);
-  texture(3);
-  const small = texture(4), smallFbo = gl.createFramebuffer(), smallDepth = gl.createRenderbuffer(), meltBuf = gl.createBuffer();
-  let smallW = 0, smallH = 0;
-  gl.activeTexture(gl.TEXTURE0);
+  if (sharp) gl.texParameteri(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
 
   let W, H, dpr, wordPx, share;
   function resize() {
-    dpr = Math.min(devicePixelRatio || 1, 2);
+    dpr = Math.min(devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.2e6 / innerWidth / innerHeight)));   // big screens: spare the graphics chip
     W = canvas.width = Math.round(innerWidth * dpr);
     H = canvas.height = Math.round(innerHeight * dpr);
     wordPx = Math.max(15, Math.min(22, Math.min(innerWidth, innerHeight) / 34)) * dpr;   // while floating
@@ -1047,6 +993,7 @@ function start() {
     secs += dt;                                       // counts drawn frames only, so a hidden tab never misses the show
     if (tap && !begun) { begun = true; tap = null; story.begin(); stayAwake(); }
     if (begun) play += real;
+    push.tick(dt);
     if (!isNaN(seek)) secs = play = seek + INTRO;
     const t = still ? 1 : Math.max(0, Math.min(1, (play - INTRO) / DURATION)), clock = still ? 0 : secs;
     if (!touches.size) {
@@ -1070,14 +1017,13 @@ function start() {
     glow.style.transform = `translate(${(gz * .5 + .5) * innerWidth}px,${(.5 - gx * .5) * innerHeight}px) scale(${.5 + .5 * t + .04 * heart})`;
     glow.style.opacity = Math.min(1, Math.max(0, (t - .1) * 1.6) * (.72 + .28 * heart) + happy * .5) * (1 - .3 * hush);
 
-    let wet = null;
     const draw = (prog, flip, range) => {
       const solid = prog === flower, u = prog.u;
       if (solid) use(prog, flowerBuf, flowerIdx, [2, 4, 2]);
       else use(prog, wordBuf, wordIdx, [2, 4, 2, 4, 4, 2, 2]);
       gl.uniformMatrix4fv(u.uView, false, cam.m); gl.uniform3fv(u.uEye, cam.eye);
       gl.uniform1f(u.uT, t); gl.uniform1f(u.uClock, clock); gl.uniform1f(u.uFlip, flip); gl.uniform1f(u.uLight, light);
-      gl.uniform1i(u.uInk, 3); gl.uniform4fv(u.uStir, wet && !range && prog !== picker ? wet : [0, 0, 0, 0]);
+      gl.uniform2f(u.uScreen, W, H); gl.uniform4f(u.uPush, push.x * dpr, H - push.y * dpr, 84 * dpr, 58 * dpr * push.force);
       if (solid) {
         gl.disable(gl.BLEND); gl.depthMask(true);
         gl.drawElements(gl.TRIANGLES, index.length, gl.UNSIGNED_SHORT, 0);
@@ -1115,44 +1061,12 @@ function start() {
       }
       tap = null;
     }
-    const scene = (w, h) => {
-      gl.viewport(0, 0, w, h);
-      gl.clearColor(.027, .016, .024, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      for (const flip of [-1, 1]) {
-        draw(flower, flip); draw(text, flip);
-        gl.depthMask(true);
-        gl.clear(gl.DEPTH_BUFFER_BIT);                // the real flower always sits over its reflection
-      }
-    };
-    const melting = stir.step(real) && stir.on;
-    if (melting) {
-      const w = Math.ceil(innerWidth / stir.CW) * 2, h = Math.ceil(innerHeight / stir.CH) * 2;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, smallFbo);
-      if (w !== smallW || h !== smallH) {
-        smallW = w; smallH = h;
-        gl.activeTexture(gl.TEXTURE4); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, small, 0);
-        gl.bindRenderbuffer(gl.RENDERBUFFER, smallDepth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, smallDepth);
-      }
-      scene(w, h);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.activeTexture(gl.TEXTURE3); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, stir.w, stir.h, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, stir.wet());
-      gl.activeTexture(gl.TEXTURE0);
-      wet = [1 / (dpr * stir.G * stir.w), -1 / (dpr * stir.G * stir.h), .5 / stir.w, (innerHeight / stir.G + .5) / stir.h];
-    }
-    scene(W, H);
-    if (melting) {
-      const u = melted.u;
-      gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
-      gl.useProgram(melted.p); gl.bindBuffer(gl.ARRAY_BUFFER, meltBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, stir.letters.subarray(0, stir.count * 6), gl.DYNAMIC_DRAW);
-      for (let i = 2; i < 7; i++) gl.disableVertexAttribArray(i);
-      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 24, 0);
-      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 16);
-      gl.uniform1i(u.uScene, 4); gl.uniform1i(u.uGlyphs, 2); gl.uniform2f(u.uSize, innerWidth, innerHeight); gl.uniform1f(u.uPoint, stir.CH * 1.08 * dpr);
-      gl.drawArrays(gl.POINTS, 0, stir.count);
+    gl.viewport(0, 0, W, H);
+    gl.clearColor(.027, .016, .024, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    for (const flip of [-1, 1]) {
+      draw(flower, flip); draw(text, flip);
+      gl.depthMask(true);
+      gl.clear(gl.DEPTH_BUFFER_BIT);                  // the real flower always sits over its reflection
     }
     if (hot) { gl.disable(gl.DEPTH_TEST); draw(text, 1, [hot.from, hot.count]); gl.depthMask(true); }
     requestAnimationFrame(frame);
