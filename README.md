@@ -33,6 +33,7 @@ The settings are near the top of the script in `index.html`.
 | Setting | What it changes |
 |---|---|
 | `OPENING` | The two opening lines |
+| `MUSIC`, `VOLUME` | Background song and how loud it is. Lives at `music/song.mp3` |
 | `PETALS_TO_READ` | How many petals are read before the ending |
 | `HER_LANGUAGE` | The language of the last petal. Must match a name in `PHRASES` |
 | `INTRO` | Seconds the opening lines take |
@@ -67,6 +68,7 @@ If you host your own copy, change the `og:image` address in `index.html` too.
 | `index.html` | The whole site |
 | `fonts/` | Noto and Cormorant Garamond, cut down to the characters used |
 | `tools/build-fonts.py` | Rebuilds `fonts/` |
+| `music/` | The background song, `song.mp3` |
 | `manifest.json`, `icon.png` | Home screen app |
 | `preview.jpg` | Link preview image |
 

@@ -77,6 +77,8 @@
 <script>
 // ---- Things you may want to change ----
 const OPENING = ['I’m better at code than at this.', 'So I made you something.'];
+const MUSIC = 'music/song.mp3'; // starts on her first tap. No file, no sound, nothing breaks
+const VOLUME = .5;            // 0 to 1
 const PETALS_TO_READ = 5;     // she reads this many, then the question comes by itself
 // "I love you", checked against the reviewed translation tables at en.wiktionary.org/wiki/I_love_you.
 // Some languages change with who is speaking. These use a man speaking to a woman:
@@ -294,7 +296,7 @@ function storyBegins(rose) {
   return {
     ask,
     begin() { phase = 'bloom'; show(null); },
-    waiting() { $('hint').textContent = 'Tap to begin'; show('hint'); },
+    waiting() { phase = 'wait'; $('hint').textContent = 'Tap to begin'; show('hint'); },
     reset() { phase = 'bloom'; taps = open = idle = 0; show(null); },
     isLast: () => taps === PETALS_TO_READ - 1,
     canTouch: () => phase === 'touch' && taps < PETALS_TO_READ,
@@ -702,23 +704,60 @@ function start() {
   });
   const release = e => { touches.delete(e.pointerId); pinch = 0; };
   canvas.addEventListener('pointerup', e => {
-    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 12 && e.timeStamp - down[2] < 500) tap = [e.clientX, e.clientY];
+    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 12 && e.timeStamp - down[2] < 500) { tap = [e.clientX, e.clientY]; music.start(); }
     release(e);
   });
+  canvas.addEventListener('click', () => { if (begun || tap) music.start(); });   // some phones only allow sound from a click
   canvas.addEventListener('pointercancel', release);
   canvas.addEventListener('pointerleave', () => mouse = [-1e4, -1e4]);
   canvas.addEventListener('wheel', e => { e.preventDefault(); setZoom(zoom * Math.exp(e.deltaY * .001)); }, { passive: false });
-  const replay = () => { secs = play = 0; hot = null; told.clear(); happy = 0; sweep = -9; el = 0; zoom = 1; story.reset(); };
-  const story = storyBegins({ replay, drop: () => hot = null, joy: () => { happy = 1; sweep = 0; } });
+  // Music fades in slowly, and fades out after her yes, so "Now look up" happens in silence.
+  let done = false;
+  const music = (() => {
+    if (!MUSIC) return { start() {}, fade() {}, pause() {}, stop() {} };
+    const song = new Audio(MUSIC); song.loop = true; song.preload = 'auto';
+    let sound, gain;
+    const fade = (to, seconds) => {
+      if (!gain) return;
+      const now = sound.currentTime, from = gain.gain.value;
+      gain.gain.cancelScheduledValues(now); gain.gain.setValueAtTime(from, now); gain.gain.linearRampToValueAtTime(to, now + seconds);
+    };
+    return {
+      fade,
+      start() {
+        if (done || song.error) return;
+        const Sound = window.AudioContext || window.webkitAudioContext;
+        if (!sound && Sound) {
+          sound = new Sound(); gain = sound.createGain(); gain.gain.value = 0;   // phones ignore song.volume, so fade here
+          sound.createMediaElementSource(song).connect(gain); gain.connect(sound.destination);
+        }
+        if (sound && sound.state !== 'running') sound.resume();
+        if (song.paused) song.play().then(() => fade(VOLUME, 5), () => {});
+      },
+      pause() { song.pause(); if (gain) { gain.gain.cancelScheduledValues(0); gain.gain.value = 0; } },
+      stop() { this.pause(); if (song.readyState) song.currentTime = 0; }
+    };
+  })();
+  const replay = () => { secs = play = 0; hot = null; told.clear(); happy = 0; sweep = -9; el = 0; zoom = 1; done = false; story.reset(); };
+  const home = () => { replay(); music.stop(); begun = still; tap = null; if (!still) story.waiting(); };
+  const story = storyBegins({ replay, drop: () => hot = null, joy: () => { happy = 1; sweep = 0; done = true; music.fade(0, 6); } });
   addEventListener('keydown', e => {
     if (e.key === 'r' || e.key === 'R') replay();
-    if (e.key === 'Enter' && document.activeElement === canvas) tap = 'any';
+    if (e.key === 'Enter' && document.activeElement === canvas) { tap = 'any'; music.start(); }
   });
 
   if (still) story.begin(); else story.waiting();
   // Keep the screen awake: the bloom is longer than some phones wait before they dim.
   const stayAwake = () => navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {});
-  document.addEventListener('visibilitychange', () => { if (begun && !document.hidden) stayAwake(); });
+  // Phones keep a closed page asleep and wake it where it was. Coming back always starts from the beginning,
+  // unless it was only a glance away.
+  let left = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { left = Date.now(); music.pause(); return; }
+    if (done || Date.now() - left > 3000) return home();
+    if (begun) { stayAwake(); music.start(); }
+  });
+  addEventListener('pageshow', e => { if (e.persisted) home(); });
 
   let pickFbo, pickW, pickH;
   function wordAt([x, y], drawWords) {
