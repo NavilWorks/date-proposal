@@ -1,10 +1,10 @@
-// Records the bare rose, without its words, one still picture at a time. Browsers without WebGL never show this film:
-// they read its colours and type the rose in letters.
+// Records the rose on pure black for browsers without WebGL, one still picture at a time, so a slow computer still gets
+// a smooth film. The page adds the drifting letters, the glow and the cursor push itself.
 // Needs Playwright and ffmpeg. Usage: serve the folder, then: node tools/record-film.js http://localhost:8000 <work folder>
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path'), { execFile } = require('child_process');
 const [url, work] = process.argv.slice(2), only = process.argv[4], limit = +process.argv[5] || 1e9;
 const FPS = 30, STILL = 31, LOOP = 10, FRAMES = (STILL + LOOP) * FPS, WORKERS = 2;   // 10 s is 8 heartbeats, so the loop joins up
-const shapes = { wide: [640, 360, 1], tall: [390, 844, 1] };
+const shapes = { wide: [720, 720, 2], tall: [390, 844, 2] };
 
 async function record(name, worker) {
   const [width, height, deviceScaleFactor] = shapes[name], dir = path.join(work, name); fs.mkdirSync(dir, { recursive: true });
@@ -14,11 +14,12 @@ async function record(name, worker) {
   page.on('pageerror', e => console.log(name, e.message));
   await page.route(u => u.pathname === '/', async r => {
     const res = await r.fetch(), body = (await res.text()).replace('az += dt * (.13 - .07 * hush)', 'az += dt * .13 * SPIN')
-      .replace('let az = .6', 'let az = 2')            // so the turn ends with a leaf on each side
-      .replace('draw(flower, flip); draw(text, flip);', 'draw(flower, flip);')
-      .replace('max(lit() * uLight * vec3(.4, .3, .3) * smoothstep(.12, .3, uT), vec3(.027, .016, .024))', 'lit() * uLight * smoothstep(0., .1, uT)')
+      .replace("settled : wordIndex.length", 'settled : settled')                 // no loose letters
+      .replace('gl.uniform1f(u.uShare, share)', 'gl.uniform1f(u.uShare, 0)')      // words show up only as they fly in
+      .replace('* smoothstep(.12, .3, uT), vec3(.027, .016, .024))', '* smoothstep(.12, .3, uT), vec3(0.))')
       .replace('gl.clearColor(.027, .016, .024, 1)', 'gl.clearColor(0, 0, 0, 1)');
-    if (!body.includes('* SPIN') || !body.includes('let az = 2') || body.includes('draw(text, flip)') || body.includes('vec3(.4, .3, .3)') || body.includes('gl.clearColor(.027')) throw Error('A line this script replaces in index.html changed. Update this script.');
+    if (!body.includes('* SPIN') || !body.includes('settled : settled') || !body.includes('uShare, 0') || body.includes('.024'))
+      throw Error('A line this script replaces in index.html changed. Update this script.');
     r.fulfill({ response: res, body });
   });
   await page.addInitScript(() => {
@@ -29,7 +30,16 @@ async function record(name, worker) {
     G.drawElements = function (...a) { if (on) draw.apply(this, a); };
     window.ready = () => !!next;
     window.step = (ms, show) => { now += ms; on = show; const f = next; next = null; f(now); };
-    window.shot = () => document.getElementById('c').toDataURL('image/jpeg', .96).split(',')[1];
+    window.shot = () => {
+      const c = document.getElementById('c'), o = document.createElement('canvas'), p = o.getContext('2d');
+      o.width = c.width; o.height = c.height; p.drawImage(c, 0, 0);
+      if (c.width === c.height) {                    // the square film sits in the middle of a wide screen: soften its sides
+        const g = p.createLinearGradient(0, 0, o.width, 0);
+        [[0, 1], [.1, 0], [.9, 0], [1, 1]].forEach(([at, a]) => g.addColorStop(at, `rgba(0,0,0,${a})`));
+        p.fillStyle = g; p.fillRect(0, 0, o.width, o.height);
+      }
+      return o.toDataURL('image/jpeg', .97).split(',')[1];
+    };
   });
   await page.goto(url); await page.waitForFunction(() => window.ready());
   await page.focus('#c'); await page.keyboard.press('Enter');      // not the mouse: it stirs the rose
@@ -47,10 +57,13 @@ function encode(name) {
   const run = a => new Promise((ok, no) => execFile('ffmpeg', ['-v', 'error', '-y', ...a], e => e ? no(e) : ok()));
   const end = FRAMES - FPS, back = (STILL - 1) * FPS, pics = path.join(src, '%05d.jpg');
   return Promise.all([
-    run(['-framerate', FPS, '-i', pics, '-framerate', FPS, '-start_number', back, '-i', pics, '-filter_complex',
-      `[0]split[p][q];[p]trim=end_frame=${end},setpts=PTS-STARTPTS[a];[q]trim=start_frame=${end}:end_frame=${FRAMES},setpts=PTS-STARTPTS[t];` +
-      `[1]trim=end_frame=${FPS},setpts=PTS-STARTPTS[h];[t][h]blend=all_expr='A*(1-(N+1)/${FPS})+B*((N+1)/${FPS})'[m];[a][m]concat=n=2,scale=in_range=pc:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709,format=yuv420p[v]`,
-      '-map', '[v]', '-c:v', 'libx264', '-preset', 'slow', '-crf', '23', '-aq-mode', '3', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-force_key_frames', STILL, '-movflags', '+faststart', '-an', path.join(out, name + '.mp4')].map(String)),
+    ...[['av1', ['libsvtav1', '-preset', '6', '-crf', '36', '-svtav1-params', 'tune=0']], ['mp4', ['libx264', '-preset', 'medium', '-crf', '26', '-aq-mode', '3']]].map(([kind, codec]) =>
+      run(['-framerate', FPS, '-i', pics, '-framerate', FPS, '-start_number', back, '-i', pics, '-filter_complex',
+        `[0]split[p][q];[p]trim=end_frame=${end},setpts=PTS-STARTPTS[a];[q]trim=start_frame=${end}:end_frame=${FRAMES},setpts=PTS-STARTPTS[t];` +
+        `[1]trim=end_frame=${FPS},setpts=PTS-STARTPTS[h];[t][h]blend=all_expr='A*(1-(N+1)/${FPS})+B*((N+1)/${FPS})'[m];` +
+        `[a][m]concat=n=2,scale=in_range=pc:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709,format=yuv420p[v]`,
+        '-map', '[v]', '-c:v', ...codec, '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-g', FPS * 5,
+        '-movflags', '+faststart', '-an', path.join(out, name + (kind === 'av1' ? '.av1.mp4' : '.mp4'))].map(String))),
     run(['-i', path.join(src, String((STILL + 2) * FPS).padStart(5, '0') + '.jpg'), '-q:v', '4', path.join(out, name + '.jpg')])
   ]);
 }

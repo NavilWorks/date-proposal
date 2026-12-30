@@ -384,106 +384,102 @@ if (!still) {
   document.documentElement.addEventListener('pointerleave', () => push.want = 0);
 }
 
-// Some browsers refuse to draw 3D, or give up halfway. They get the same story with the rose typed in small letters,
-// drawn at the full sharpness of the screen. A tiny film of the bare rose, one that is never shown, says which letter
-// gets which colour. tools/record-film.js makes it. `from` is where the 3D stopped, if it did.
+// Some browsers refuse to draw 3D, or give up halfway. They get a sharp film of the same rose, framed the way the 3D
+// camera would frame it, with everything else drawn live. tools/record-film.js makes the film.
+// `from` is where the 3D stopped, if it did.
 function film(from) {
   const LAST = 41, LOOP = 31;           // seconds: the end of the film, and where its last part repeats from
   const v = document.getElementById('film'), page = document.getElementById('page'), glow = document.getElementById('glow');
   const ctx = page.getContext('2d', { alpha: false, willReadFrequently: true }), pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-  const tiny = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), pic = new Image();
+  const pic = new Image();
   canvas.hidden = true; v.hidden = page.hidden = false; glow.style.transition = 'none';
   let play = from ? from.play : 0, stuck = 0, seen = -1, prev = performance.now(), shape, clock = 0, hush = 0, sweep = -9;
+  const small = !!v.canPlayType('video/mp4; codecs="av01.0.12M.08"');     // the same film at about half the size, where it is understood
   const roll = () => { if (begun && !still && v.paused) { const p = v.play(); if (p) p.catch(() => {}); } };
   const fit = () => {
-    const now = innerWidth > innerHeight ? 'wide' : 'tall';
+    const now = innerWidth / innerHeight >= .82 ? 'wide' : 'tall';
     if (now === shape) return;
     const at = shape ? v.currentTime : still ? LAST - .5 : Math.min(play, LOOP);
-    shape = now; pic.src = `film/${now}.jpg`; v.src = `film/${now}.mp4`;
+    shape = now; pic.src = `film/${now}.jpg`; v.src = `film/${now}${small ? '.av1' : ''}.mp4`;
     v.addEventListener('loadedmetadata', () => { if (at) v.currentTime = at; roll(); }, { once: true });
   };
   v.onended = () => { v.currentTime = LOOP; roll(); };
 
-  // ---- the page of letters
-  const SAY = 'i.love.you.', CODES = '.:iloveyuILOVEYU', TAU = Math.PI * 2;
-  let k, W, H, cw, ch, cols, rows, img, buf, buf32, glyphs, rnd, floats = [];
-  // A drawn letter becomes a list of its lit pixels, which is quick to stamp thousands of times.
-  const stamp = (text, font, tilt = 0) => {
-    pen.font = font; const m = pen.measureText(text), c = pen.canvas, size = parseFloat(font.match(/([\d.]+)px/)[1]);
-    const lw = m.width + 4, lh = size * 1.7, w = Math.ceil(Math.abs(lw * Math.cos(tilt)) + Math.abs(lh * Math.sin(tilt))) + 2, h = Math.ceil(Math.abs(lw * Math.sin(tilt)) + Math.abs(lh * Math.cos(tilt))) + 2;
-    c.width = w; c.height = h; pen.font = font; pen.fillStyle = '#fff'; pen.textAlign = 'center'; pen.textBaseline = 'middle';
-    pen.translate(w / 2, h / 2); pen.rotate(tilt); pen.fillText(text, 0, 0);
-    const px = pen.getImageData(0, 0, w, h).data, dots = [];
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = px[(y * w + x) * 4 + 3]; if (a > 8) dots.push(x - (w >> 1), y - (h >> 1), a / 255); }
-    return Float32Array.from(dots);
-  };
-  const ink = (dots, x, y, r, g, b) => {
-    x = Math.round(x); y = Math.round(y);
-    for (let i = 0; i < dots.length; i += 3) {
-      const X = x + dots[i], Y = y + dots[i + 1]; if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
-      const o = (Y * W + X) * 4, a = dots[i + 2]; buf[o] += r * a; buf[o + 1] += g * a; buf[o + 2] += b * a;
-    }
+  // ---- the picture
+  let k, W, H, floats = [], reach, bend, bent = -1;
+  const sprite = (text, px, tilt) => {
+    const c = document.createElement('canvas'), x = c.getContext('2d'), font = `600 ${px}px Love, "Noto Serif", Georgia, serif`;
+    x.font = font; const w = x.measureText(text).width + 6, h = px * 1.9, co = Math.abs(Math.cos(tilt)), si = Math.abs(Math.sin(tilt));
+    c.width = Math.ceil(w * co + h * si); c.height = Math.ceil(w * si + h * co);
+    x.font = font; x.fillStyle = '#eb3854'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.translate(c.width / 2, c.height / 2); x.rotate(tilt); x.fillText(text, 0, 0);
+    return c;
   };
   const resize = () => {
     fit();
     k = Math.min(devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.2e6 / innerWidth / innerHeight)));
-    W = page.width = Math.round(innerWidth * k); H = page.height = Math.round(innerHeight * k);
-    img = ctx.createImageData(W, H); buf = img.data; buf32 = new Uint32Array(buf.buffer);
-    ch = Math.round(Math.max(6.2, Math.min(9, Math.min(innerWidth, innerHeight) / 110)) * k); cw = Math.round(ch * .62);
-    cols = Math.ceil(W / cw); rows = Math.ceil(H / ch); tiny.canvas.width = cols; tiny.canvas.height = rows;
-    glyphs = [...CODES].map(c => stamp(c, `600 ${ch * 1.02}px ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace`));
-    rnd = Float32Array.from({ length: cols * rows * 3 }, Math.random);
+    W = page.width = Math.round(innerWidth * k); H = page.height = Math.round(innerHeight * k); reach = 84 * k; bent = -1;
     // Whole phrases drift by while it is dark. Single letters stay around the rose.
     const pick = () => PHRASES[Math.floor(Math.random() * PHRASES.length)][1], cut = window.Intl && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
     const one = p => { const g = cut ? [...cut.segment(p)].map(s => s.segment).filter(s => /\p{L}/u.test(s)) : ['♥']; return g[Math.floor(Math.random() * g.length)]; };
-    const many = Math.min(64, Math.round(innerWidth * innerHeight / 13000));
-    floats = Array.from({ length: many + 60 }, (_, i) => {
+    const many = Math.min(80, Math.round(innerWidth * innerHeight / 9000)), size = Math.max(15, Math.min(22, Math.min(innerWidth, innerHeight) / 34));
+    floats = Array.from({ length: many + 70 }, (_, i) => {
       const z = Math.random(), whole = i < many;
-      return { whole, z, x: Math.random(), y: Math.random(), dots: stamp(whole ? pick() : one(pick()), `600 ${(whole ? 12 + 8 * z : 11 + 7 * z) * k}px Love, "Noto Serif", Georgia, serif`, (Math.random() - .5) * .5) };
+      return { whole, z, x: Math.random(), y: Math.random(), pic: sprite(whole ? pick() : one(pick()), size * (.7 + .5 * z) * k, (Math.random() - .5) * .5) };
     });
   };
-  function type(t, dt) {
+  // The same push as in 3D, done to the finished picture: pixels near the cursor make room for it.
+  const nudge = () => {
+    if (push.force < .01) return;
+    const R = Math.ceil(reach * 2.5), cx = Math.round(push.x * k), cy = Math.round(push.y * k);
+    const x0 = Math.max(0, cx - R), y0 = Math.max(0, cy - R), w = Math.min(W, cx + R) - x0, h = Math.min(H, cy + R) - y0;
+    if (w < 2 || h < 2) return;
+    if (Math.abs(bent - push.force) > .004) {             // for each distance from the cursor: how much nearer to look
+      bent = push.force; bend = new Float32Array(R + 2);
+      const out = d => d + d / reach * Math.exp(-d * d / reach / reach) * 58 * k * bent;
+      for (let i = 0, d = 0; i < bend.length; i++) { while (out(d) < i) d += .1; bend[i] = i ? d / i : 1 / (1 + 58 * k * bent / reach); }
+      bend[0] = bend[1];
+    }
+    const src = ctx.getImageData(x0, y0, w, h), to = ctx.createImageData(w, h), a = src.data, b = to.data;
+    for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, o += 4) {
+      const dx = x + x0 - cx, dy = y + y0 - cy, d = Math.sqrt(dx * dx + dy * dy), n = d >= R ? 1 : bend[d | 0] + (bend[(d | 0) + 1] - bend[d | 0]) * (d - (d | 0));
+      const u = Math.max(0, Math.min(w - 1.01, cx - x0 + dx * n)), v = Math.max(0, Math.min(h - 1.01, cy - y0 + dy * n));
+      const i = u | 0, j = v | 0, p = u - i, q = v - j, e = (j * w + i) * 4, f = e + w * 4;
+      for (let c = 0; c < 3; c++) b[o + c] = (a[e + c] * (1 - p) + a[e + 4 + c] * p) * (1 - q) + (a[f + c] * (1 - p) + a[f + 4 + c] * p) * q;
+      b[o + 3] = 255;
+    }
+    ctx.putImageData(to, x0, y0);
+  };
+  function paint(t, dt) {
     clock += dt; push.tick(dt);
     const quiet = document.body.classList.contains('quiet') ? 1 : 0; hush = still ? quiet : hush + (quiet - hush) * (1 - Math.exp(-dt * 2.2));
-    if (sweep > -9) sweep += dt * 1.1;
-    buf32.fill(0xff060407);
-    // Where the film would sit if it were shown: filling the screen, and stepping back when there is something to read.
-    const from = v.readyState > 1 && !v.error ? v : pic.complete && pic.naturalWidth && (v.error || still || stuck > 3) ? pic : null, wide = shape === 'wide';
-    const fw = wide ? 16 : 390, fh = wide ? 9 : 844, z = Math.max(W / fw, H / fh) * (wide ? 1 - .18 * hush : 1), w = fw * z, h = fh * z;
-    const left = (W - w) / 2, topAt = wide ? (H - fh * Math.max(W / fw, H / fh)) / 2 * (1 - hush) : (H - h) / 2 - .09 * H * hush;
-    const px = push.x * k, py = push.y * k, reach = ch * 7, hard = ch * 1.6 * push.force, big = Math.max(W, H) * .55;
-    const show = Math.max(0, Math.min(1, clock)), gone = still ? 1 : Math.max(0, Math.min(1, t * 6.5 - .3));
+    if (sweep > -9) sweep += dt * .7;
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.fillStyle = '#070406'; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';             // the film is the rose on pure black, so it adds itself without an edge
+    // The 3D camera fits the height on wide screens and the width on tall ones, and steps back when there is something to read.
+    const film = v.readyState > 1 && !v.error ? v : pic.complete && pic.naturalWidth && (v.error || still || stuck > 3) ? pic : null;
+    const back = 1 / (1 + .2 * hush), wide = shape === 'wide', h = (wide ? H : W * 844 / 390) * back, w = wide ? h : W * back, unit = wide ? H : W / .82;
+    const top = (H - h) / 2 - .118 * unit * hush, left = (W - w) / 2, cy = top + h * (wide ? .3 : .37);
+    ctx.imageSmoothingQuality = 'high';
+    if (film && (t > 0 || still)) { ctx.globalAlpha = 1 - .1 * hush; ctx.drawImage(film, left, top, w, h); }
+    const show = Math.max(0, Math.min(1, clock)), gone = still ? 1 : Math.max(0, Math.min(1, t * 6 - .2));
     for (const f of floats) {
-      const up = ((f.y - clock * .012 * (.4 + f.z)) % 1 + 1) % 1, a = Math.sin(up * Math.PI) * (.3 + .6 * f.z) * show * (f.whole ? 1 - gone : 1); if (a < .02) continue;
-      let x = (f.x + Math.sin(clock * .25 + f.z * 40) * .02) * W, y = (up * 1.1 - .05) * H;
-      const dx = x - px, dy = y - py, d = Math.hypot(dx, dy) + .001, g = Math.exp(-d * d / reach / reach) * hard; x += dx / d * g; y += dy / d * g;
-      ink(f.dots, x, y, 235 * a, 56 * a, 84 * a);
+      const up = ((f.y - clock * .012 * (.4 + f.z)) % 1 + 1) % 1, a = Math.sin(up * Math.PI) * (.35 + .65 * f.z) * show * (f.whole ? 1 - gone : 1); if (a < .02) continue;
+      const x = (f.x + Math.sin(clock * .25 + f.z * 40) * .02) * W, y = (up * 1.1 - .05) * H, open = Math.min(1, t * 1.5);
+      const near = Math.hypot((x - W / 2) / ((wide ? .37 : .4) * (wide ? h : w)), (y - cy) / ((wide ? .28 : .36) * (wide ? h : w)));   // they pass behind the rose
+      ctx.globalAlpha = a * (1 - open * (1 - Math.max(0, Math.min(1, (near - .85) * 5)))); if (ctx.globalAlpha < .02) continue;
+      ctx.drawImage(f.pic, Math.round(x - f.pic.width / 2), Math.round(y - f.pic.height / 2));
     }
-    if (from && (t > 0 || still)) {
-      tiny.fillStyle = '#000'; tiny.fillRect(0, 0, cols, rows); tiny.imageSmoothingQuality = 'medium';
-      tiny.drawImage(from, left / cw, topAt / ch, w / cw, h / ch);
-      const c = tiny.getImageData(0, 0, cols, rows).data, cy = topAt + h * (wide ? .25 : .36);
-      for (let row = 0, i = 0; row < rows; row++) for (let col = 0; col < cols; col++, i++) {
-        const o = i * 4, lum = Math.max(c[o], c[o + 1], c[o + 2]) / 255; if (lum < .07) continue;
-        let land = still ? 1 : Math.max(0, Math.min(1, (t * 6.5 - rnd[i * 3 + 2] * .75) / .6)); land *= land * (3 - 2 * land); if (land < .01) continue;
-        let code = CODES.indexOf(SAY[(col + row * 4) % SAY.length]);
-        if (lum < .16) code = 0; else if (lum < .24) code = 1; else if (lum > .66 && code > 1) code += 7;     // capitals catch the light
-        const away = (1 - land) ** 2 * (.2 + rnd[i * 3 + 1]) * big, dir = rnd[i * 3] * TAU;
-        let x = (col + .5) * cw + Math.cos(dir) * away, y = (row + .5) * ch + Math.sin(dir) * .7 * away;
-        const dx = x - px, dy = y - py, d2 = dx * dx + dy * dy;
-        if (d2 < reach * reach * 6) { const d = Math.sqrt(d2) + .001, g = Math.exp(-d2 / reach / reach) * hard; x += dx / d * g; y += dy / d * g; }
-        const lit = 340 * land * (.93 + .07 * Math.sin(clock * 1.6 + rnd[i * 3 + 2] * 30)) * (1 - .15 * hush);
-        // Dark folds go darker and edges stay bright, so each petal stands apart.
-        const deep = Math.pow(lum, .45) * lit;
-        let r = Math.pow(c[o] / 255, .85) * deep, g = Math.pow(c[o + 1] / 255, .85) * deep, b = Math.pow(c[o + 2] / 255, .85) * deep;
-        if (sweep > -9) { const q = (Math.hypot(x - W / 2, y - cy) / Math.max(W, H) * 3 - sweep) * 5, s = Math.exp(-q * q) * 150; r += s; g += s * .62; b += s * .42; }
-        ink(glyphs[code], x, y, r, g, b);
-      }
+    ctx.globalAlpha = 1;
+    if (sweep > -9 && sweep < 2) {                         // her yes: a ring of light runs out from the heart of the rose
+      const R = Math.max(1, sweep * h), g = ctx.createRadialGradient(W / 2, cy, 0, W / 2, cy, R * 1.3 + 1);
+      g.addColorStop(0, 'rgba(255,150,110,0)'); g.addColorStop(.5, 'rgba(255,150,110,0)'); g.addColorStop(.77, `rgba(255,150,110,${.3 * Math.max(0, 1 - sweep / 1.4)})`); g.addColorStop(1, 'rgba(255,150,110,0)');
+      ctx.globalCompositeOperation = 'color-dodge'; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     }
-    ctx.putImageData(img, 0, 0);
+    nudge();
     const p = clock / 1.25 % 1, heart = still ? 0 : Math.max(0, Math.min(1, (t - .9) * 10)) * (Math.exp(-((p - .12) ** 2) / .004) + .6 * Math.exp(-((p - .36) ** 2) / .006));
-    glow.style.transform = `translate(${innerWidth / 2}px,${(topAt + h * (wide ? .25 : .36)) / k}px) scale(${.5 + .5 * t + .04 * heart})`;
-    glow.style.opacity = Math.min(1, Math.max(0, (t - .1) * 1.6) * (.6 + .3 * heart)) * (1 - .3 * hush);
+    glow.style.transform = `translate(${innerWidth / 2}px,${cy / k}px) scale(${.5 + .5 * t + .04 * heart})`;
+    glow.style.opacity = Math.min(1, Math.max(0, (t - .1) * 1.6) * (.72 + .28 * heart)) * (1 - .3 * hush);
   }
 
   const story = from ? from.story : storyBegins({ drop() {}, joy() { done = true; music.fade(0, 6); sweep = -.2; } });
@@ -522,7 +518,7 @@ function film(from) {
       play = still || play > INTRO + DURATION ? play + real : stuck > 3 || v.error ? play + real : Math.max(play, v.currentTime);
     }
     const t = still ? 1 : Math.max(0, Math.min(1, (play - INTRO) / DURATION));
-    story.tick(real, play, t); type(t, Math.min(real, .1));
+    story.tick(real, play, t); paint(t, Math.min(real, .1));
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -885,7 +881,7 @@ function start() {
   addEventListener('resize', resize); resize();
 
   // Drag to turn, scroll or pinch to zoom, tap a word to read it, R to replay.
-  let az = .6, el = 0, zoom = 1, vaz = 0, vel = 0, secs = 0, play = 0, down = null, tap = null;
+  let az = 2, el = 0, zoom = 1, vaz = 0, vel = 0, secs = 0, play = 0, down = null, tap = null;
   let hot = null, lift = 0, hush = 0, drift = 0, happy = 0, sweep = -9;
   const touches = new Map(); let pinch = 0;
   const setZoom = z => zoom = Math.max(.45, Math.min(1.5, z));
