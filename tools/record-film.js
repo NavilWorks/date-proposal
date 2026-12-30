@@ -36,7 +36,7 @@ async function record(name, worker) {
     };
   });
   await page.goto(url); await page.waitForFunction(() => window.ready());
-  await page.focus('#c'); await page.keyboard.press('Enter');      // not the mouse: words move away from it
+  await page.focus('#c'); await page.keyboard.press('Enter');      // not the mouse: it stirs the rose
   for (let i = 0; i < Math.min(FRAMES, limit); i++) {
     const mine = i % WORKERS === worker, x = Math.max(0, Math.min(1, (i / FPS - 26) / (STILL - 26)));
     const jpg = await page.evaluate(([ms, mine, spin]) => { SPIN = spin; step(ms, mine); return mine ? shot() : null; }, [1000 / FPS, mine, 1 - x * x * (3 - 2 * x)]);

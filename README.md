@@ -19,7 +19,8 @@ Open http://localhost:8000. Add `?t=12` to freeze the bloom at second 12, which 
 | Control | What it does |
 |---|---|
 | Tap or click a petal | Read that word |
-| Drag | Turn the rose |
+| Move the cursor, or drag a finger | Melt the rose into small flowing letters |
+| Drag | Turn the rose (3D only) |
 | Pinch or scroll | Zoom |
 | Enter | Read a random petal, once the page itself has focus |
 | R | Replay from the start |
@@ -60,6 +61,8 @@ If you host your own copy, change the `og:image` address in `index.html` too.
 1. The browser draws every phrase whole into one texture, so joined scripts like Hindi and Arabic stay joined.
 2. Each phrase becomes a ribbon. A shader flies it in and bends it along a petal, leaf or the stem.
 3. On a tap, the ribbons are drawn once off screen, each in its own flat colour. The colour under the finger says which word was touched.
+
+4. Moving the cursor pushes a small fluid simulation. Where it is wet, the rose is redrawn as small letters that ride the flow, then settle back.
 
 ## Files
 
