@@ -21,6 +21,9 @@
   html,body{margin:0;height:100%;background:#070406;overflow:hidden}
   canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
   canvas:active{cursor:grabbing}
+  #film{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;transition:transform 2.4s cubic-bezier(.4,0,.2,1)}
+  .quiet #film{transform:translateY(-9%)}
+  @media (orientation:landscape){#film{transform-origin:50% 0;-webkit-mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent);mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent)}.quiet #film{transform:scale(.82)}}
   body{color:#f8e6e3;font-family:Voice,Georgia,serif;-webkit-font-smoothing:antialiased}
   #glow{position:fixed;left:0;top:0;width:150vmin;height:150vmin;margin:-75vmin 0 0 -75vmin;pointer-events:none;opacity:0;
     background:radial-gradient(closest-side,rgba(226,30,62,.34),rgba(198,22,52,.2) 24%,rgba(170,14,44,.09) 48%,rgba(150,12,40,.03) 72%,transparent)}
@@ -62,6 +65,7 @@
 </head>
 <body>
 <canvas id="c" tabindex="0" aria-label="A rose made of words. Every word says I love you, each in a different language. Press Enter to read a petal."></canvas>
+<video id="film" muted playsinline preload="auto" disablepictureinpicture tabindex="-1" aria-hidden="true" hidden></video>
 <div id="glow"></div><div id="scrim"></div>
 <p id="line" class="say" aria-live="polite"></p>
 <p id="hint" class="say">Tap to begin</p>
@@ -264,15 +268,53 @@ const SIZE = 1;               // word size: 0.8 = finer, 1.3 = chunkier
 // ---------------------------------------
 
 const canvas = document.getElementById('c');
-const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
-if (!gl) {
-  canvas.hidden = true;
-  storyBegins(null).ask();     // no 3D on this device: skip to the question
-} else {
-  // Wait for the fonts, but never leave anyone staring at black for more than 4 seconds.
-  const all = PHRASES.map(p => p[1]).join(' ');
-  Promise.race([Promise.all([document.fonts.load('40px Love', all), document.fonts.load('500 40px Voice', 'I love you')]), new Promise(r => setTimeout(r, 4000))]).then(start, start);
-}
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let begun = still, done = false;   // she has tapped; she has said yes
+const told = new Set();            // languages she has already been shown
+// Music fades in slowly, and fades out after her yes, so "Now look up" happens in silence.
+const music = (() => {
+  if (!MUSIC) return { start() {}, fade() {}, pause() {}, stop() {} };
+  const song = new Audio(MUSIC); song.loop = true; song.preload = 'auto';
+  let sound, gain;
+  const fade = (to, seconds) => {
+    if (!gain) return;
+    const now = sound.currentTime, from = gain.gain.value;
+    gain.gain.cancelScheduledValues(now); gain.gain.setValueAtTime(from, now); gain.gain.linearRampToValueAtTime(to, now + seconds);
+  };
+  return {
+    fade,
+    start() {
+      if (done || song.error) return;
+      const Sound = window.AudioContext || window.webkitAudioContext;
+      if (!sound && Sound) {
+        sound = new Sound(); gain = sound.createGain(); gain.gain.value = 0;   // phones ignore song.volume, so fade here
+        sound.createMediaElementSource(song).connect(gain); gain.connect(sound.destination);
+      }
+      if (sound && sound.state !== 'running') sound.resume();
+      if (song.paused) song.play().then(() => fade(VOLUME, 5), () => {});
+    },
+    pause() { song.pause(); if (gain) { gain.gain.cancelScheduledValues(0); gain.gain.value = 0; } },
+    stop() { this.pause(); if (song.readyState) song.currentTime = 0; }
+  };
+})();
+// Keep the screen awake: the bloom is longer than some phones wait before they dim.
+const stayAwake = () => navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {});
+const gl = canvas.getContext('webgl', { antialias: true, alpha: false }) || canvas.getContext('webgl');
+// Wait for the fonts, but never leave anyone staring at black for more than 4 seconds.
+const all = PHRASES.map(p => p[1]).join(' ');
+Promise.race([Promise.all([document.fonts.load('40px Love', all), document.fonts.load('500 40px Voice', 'I love you')]), new Promise(r => setTimeout(r, 4000))])
+  .catch(() => {}).then(() => gl ? start() : film());
+
+let goHome = () => {};
+// Phones keep a closed page asleep and wake it where it was. Coming back always starts from the beginning,
+// unless it was only a glance away.
+let left = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { left = Date.now(); music.pause(); return; }
+  if (done || Date.now() - left > 3000) return goHome();
+  if (begun) { stayAwake(); music.start(); }
+});
+addEventListener('pageshow', e => { if (e.persisted) goHome(); });
 
 // Everything she reads. The rose only tells it what was touched.
 function storyBegins(rose) {
@@ -332,9 +374,64 @@ function storyBegins(rose) {
   };
 }
 
-function start() {
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Some browsers refuse to draw 3D, or give up halfway. They get a film of the same rose, with the same story.
+// tools/record-film.js makes it. `from` is where the 3D stopped, if it did.
+function film(from) {
+  const LAST = 41, LOOP = 31;           // seconds: the end of the film, and where its last part repeats from
+  const v = document.getElementById('film'), pen = document.createElement('canvas').getContext('2d');
+  canvas.hidden = document.getElementById('glow').hidden = true; v.hidden = false;
+  let play = from ? from.play : 0, stuck = 0, seen = -1, prev = performance.now(), shape;
+  const roll = () => { if (begun && !still && v.paused) { const p = v.play(); if (p) p.catch(() => {}); } };
+  const fit = () => {
+    const now = innerWidth > innerHeight ? 'wide' : 'tall';
+    if (now === shape) return;
+    const at = shape ? v.currentTime : still ? LAST - .5 : Math.min(play, LOOP);
+    shape = now; v.poster = still ? `film/${now}.jpg` : ''; v.src = `film/${now}.mp4`;
+    v.addEventListener('loadedmetadata', () => { if (at) v.currentTime = at; roll(); }, { once: true });
+  };
+  // No film either? Then a still picture of the open rose.
+  v.onerror = () => { v.style.background = `url(film/${shape}.jpg) center/cover`; };
+  v.onended = () => { v.currentTime = LOOP; roll(); };
+  const story = from ? from.story : storyBegins({ drop() {}, joy() { done = true; music.fade(0, 6); } });
+  goHome = () => {
+    done = false; told.clear(); story.reset(); music.stop(); begun = still; play = 0; stuck = 0; seen = -1;
+    if (!still) { v.pause(); v.currentTime = 0; story.waiting(); }
+  };
+  const touch = (x, y) => {
+    music.start();
+    if (!begun) { begun = true; story.begin(); stayAwake(); return roll(); }
+    if (!story.canTouch()) return;
+    const hers = PHRASES.find(p => p[0] === HER_LANGUAGE), fresh = PHRASES.filter(p => p !== hers && !told.has(p[0]));
+    const phrase = story.isLast() && hers || fresh[Math.floor(Math.random() * fresh.length)];
+    told.add(phrase[0]);
+    pen.font = '600 44px Love, "Noto Serif", Georgia, serif';
+    const spot = story.read(phrase, pen.measureText(phrase[1]).width / 64);
+    // The word rises from where she touched.
+    if (!still) document.querySelector('.word').animate([
+      { transform: `translate(${x - spot.x}px,${y - spot.y}px) scale(.3)`, opacity: 0 }, { opacity: 1, offset: .35 }, { transform: 'none', opacity: 1 }
+    ], { duration: 1100, easing: 'cubic-bezier(.3,.1,.2,1)' });
+  };
+  document.addEventListener('click', e => { if (!e.target.closest('button')) touch(e.clientX, e.clientY); });
+  addEventListener('keydown', e => {
+    if (e.key === 'r' || e.key === 'R') goHome();
+    if (e.key === 'Enter' && !document.activeElement.closest('button')) touch(innerWidth / 2, innerHeight * .35);
+  });
+  addEventListener('resize', fit); fit();
+  if (!from) { if (still) story.begin(); else story.waiting(); }
+  const loop = now => {
+    const real = Math.min(1, (now - prev) / 1000); prev = now;
+    if (begun) {
+      // The words follow the film. If it gets stuck for 3 seconds, the story goes on without it.
+      if (v.currentTime !== seen) { seen = v.currentTime; stuck = 0; } else { stuck += real; roll(); }
+      play = still || play > INTRO + DURATION ? play + real : stuck > 3 || v.error ? play + real : Math.max(play, v.currentTime);
+    }
+    story.tick(real, play, still ? 1 : Math.max(0, Math.min(1, (play - INTRO) / DURATION)));
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
 
+function start() {
   // The flower's shape. Both the dark petals and the words written on them use it.
   const SHAPE = `
   precision highp float;
@@ -685,8 +782,7 @@ function start() {
   addEventListener('resize', resize); resize();
 
   // Drag to turn, scroll or pinch to zoom, tap a word to read it, R to replay.
-  let az = .6, el = 0, zoom = 1, vaz = 0, vel = 0, mouse = [-1e4, -1e4], secs = 0, play = 0, begun = still, down = null, tap = null;
-  const told = new Set();   // languages she has already been shown
+  let az = .6, el = 0, zoom = 1, vaz = 0, vel = 0, mouse = [-1e4, -1e4], secs = 0, play = 0, down = null, tap = null;
   let hot = null, lift = 0, hush = 0, drift = 0, happy = 0, sweep = -9;
   const touches = new Map(); let pinch = 0;
   const setZoom = z => zoom = Math.max(.45, Math.min(1.5, z));
@@ -711,53 +807,17 @@ function start() {
   canvas.addEventListener('pointercancel', release);
   canvas.addEventListener('pointerleave', () => mouse = [-1e4, -1e4]);
   canvas.addEventListener('wheel', e => { e.preventDefault(); setZoom(zoom * Math.exp(e.deltaY * .001)); }, { passive: false });
-  // Music fades in slowly, and fades out after her yes, so "Now look up" happens in silence.
-  let done = false;
-  const music = (() => {
-    if (!MUSIC) return { start() {}, fade() {}, pause() {}, stop() {} };
-    const song = new Audio(MUSIC); song.loop = true; song.preload = 'auto';
-    let sound, gain;
-    const fade = (to, seconds) => {
-      if (!gain) return;
-      const now = sound.currentTime, from = gain.gain.value;
-      gain.gain.cancelScheduledValues(now); gain.gain.setValueAtTime(from, now); gain.gain.linearRampToValueAtTime(to, now + seconds);
-    };
-    return {
-      fade,
-      start() {
-        if (done || song.error) return;
-        const Sound = window.AudioContext || window.webkitAudioContext;
-        if (!sound && Sound) {
-          sound = new Sound(); gain = sound.createGain(); gain.gain.value = 0;   // phones ignore song.volume, so fade here
-          sound.createMediaElementSource(song).connect(gain); gain.connect(sound.destination);
-        }
-        if (sound && sound.state !== 'running') sound.resume();
-        if (song.paused) song.play().then(() => fade(VOLUME, 5), () => {});
-      },
-      pause() { song.pause(); if (gain) { gain.gain.cancelScheduledValues(0); gain.gain.value = 0; } },
-      stop() { this.pause(); if (song.readyState) song.currentTime = 0; }
-    };
-  })();
   const replay = () => { secs = play = 0; hot = null; told.clear(); happy = 0; sweep = -9; el = 0; zoom = 1; done = false; story.reset(); };
   const home = () => { replay(); music.stop(); begun = still; tap = null; if (!still) story.waiting(); };
   const story = storyBegins({ replay, drop: () => hot = null, joy: () => { happy = 1; sweep = 0; done = true; music.fade(0, 6); } });
   addEventListener('keydown', e => {
+    if (lost) return;
     if (e.key === 'r' || e.key === 'R') replay();
     if (e.key === 'Enter' && document.activeElement === canvas) { tap = 'any'; music.start(); }
   });
 
   if (still) story.begin(); else story.waiting();
-  // Keep the screen awake: the bloom is longer than some phones wait before they dim.
-  const stayAwake = () => navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {});
-  // Phones keep a closed page asleep and wake it where it was. Coming back always starts from the beginning,
-  // unless it was only a glance away.
-  let left = 0;
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { left = Date.now(); music.pause(); return; }
-    if (done || Date.now() - left > 3000) return home();
-    if (begun) { stayAwake(); music.start(); }
-  });
-  addEventListener('pageshow', e => { if (e.persisted) home(); });
+  goHome = home;
 
   let pickFbo, pickW, pickH;
   function wordAt([x, y], drawWords) {
@@ -825,7 +885,9 @@ function start() {
   const seek = parseFloat(new URLSearchParams(location.search).get('t'));  // ?t=12 freezes that second
   const glow = document.getElementById('glow');
   let prev = performance.now();
+  let lost = false;
   function frame(now) {
+    if (lost) return;
     const real = Math.min(1, (now - prev) / 1000), dt = Math.min(.1, real); prev = now;
     secs += dt;                                       // counts drawn frames only, so a hidden tab never misses the show
     if (tap && !begun) { begun = true; tap = null; story.begin(); stayAwake(); }
@@ -907,8 +969,8 @@ function start() {
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  canvas.addEventListener('webglcontextlost', e => e.preventDefault());
-  canvas.addEventListener('webglcontextrestored', () => location.reload());
+  // The browser took 3D away. Carry on with the film from the same moment.
+  canvas.addEventListener('webglcontextlost', () => { if (!lost) { lost = true; film({ play, story }); } });
 }
 </script>
 </body>

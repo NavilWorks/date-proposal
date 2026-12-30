@@ -24,7 +24,7 @@ Open http://localhost:8000. Add `?t=12` to freeze the bloom at second 12, which 
 | Enter | Read a random petal, once the page itself has focus |
 | R | Replay from the start |
 
-It respects the system's reduced motion setting. On devices without WebGL it skips the rose and shows only the text.
+It respects the system's reduced motion setting. Where the browser refuses to draw 3D, or gives up halfway, a film of the same rose plays instead, with the same story.
 
 ## Make it yours
 
@@ -68,6 +68,8 @@ If you host your own copy, change the `og:image` address in `index.html` too.
 | `index.html` | The whole site |
 | `fonts/` | Noto and Cormorant Garamond, cut down to the characters used |
 | `tools/build-fonts.py` | Rebuilds `fonts/` |
+| `film/` | The rose as a film, for browsers without 3D |
+| `tools/record-film.js` | Records `film/` again. Do this after changing how the rose looks, `INTRO` or `DURATION` |
 | `music/` | The background song, `song.mp3` |
 | `manifest.json`, `icon.png` | Home screen app |
 | `preview.jpg` | Link preview image |
